@@ -314,7 +314,10 @@ select.mini { width: auto; padding: 4px 8px; font-size: 12px; border-radius: 999
 .me-item { display: flex; flex-direction: column; align-items: center; gap: 6px; border: 0; background: none; padding: 4px 0; cursor: pointer; font-size: 12.5px; color: var(--text); text-align: center; }
 .me-item:active { transform: scale(.94); }
 @media (max-width: 720px) {
-  body { -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
+  body { -webkit-tap-highlight-color: transparent; }
+  /* 滑到顶 / 到底时不回弹：iPhone 上回弹会把整页连同底栏一起拖着走（底栏跟着手指上下动）。
+     整页滚动的这个设置浏览器只认 html 上的（只写在 body 上不起作用） */
+  html, body { overscroll-behavior-y: none; }
   .wrap { padding: calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 96px); }
   .top { gap: 8px; margin-bottom: 12px; }
   .top h1 { font-size: 22px; }
