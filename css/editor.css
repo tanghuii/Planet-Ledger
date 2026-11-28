@@ -103,3 +103,12 @@
 .sp-box { display: grid; gap: 4px; }
 .sp-box .sp-me { border-radius: 12px; background: color-mix(in srgb, var(--primary) 9%, transparent); }
 .sp-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
+
+/* 账户选择：三栏的格子，一屏看全；选中的那格描一圈主色，右上角打勾 */
+.ed-pop.accs .ed-opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-top: 4px; }
+.ed-pop.accs .ed-opt { position: relative; flex-direction: column; justify-content: center; gap: 6px; min-height: 88px; padding: 12px 4px 10px; text-align: center; font-size: 13px; line-height: 1.25; border: 1px solid var(--line); background: var(--field); border-radius: 16px; }
+.ed-pop.accs .ed-opt .tile { width: 38px; height: 38px; border-radius: 12px; }
+.ed-pop.accs .ed-opt > span:not(.tile) { flex: none; width: 100%; white-space: normal; word-break: break-word; max-height: 2.6em; overflow: hidden; }
+.ed-pop.accs .ed-opt small { display: block; margin-top: 2px; font-size: 11px; font-weight: 500; }
+.ed-pop.accs .ed-opt.on { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+.ed-pop.accs .ed-opt > svg.ed-ic { position: absolute; top: 7px; right: 7px; width: 14px; height: 14px; }

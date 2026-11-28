@@ -97,26 +97,11 @@ const edForeign = (e) => !!(e.currency && e.origCents > 0 && e.currency !== HOME
 // ---- 账户的币种和默认账户（和手机端 LedgerViewModel.accountCurrencies / takeDefaultAccount 一样）
 const ED_CNY = /微信|支付宝|云闪付|财付通|余额宝|中国银行|工商银行|农业银行|建设银行|招商银行|民生银行|交通银行|中信银行|浦发|兴业银行|光大银行|平安银行|邮储|邮政储蓄|华夏银行|广发银行|wechat|alipay/i, ED_CNY_ABBR = /\b(BOC|ICBC|ABC|CCB|CMB|CMBC|BOCOM|PSBC|CNY|RMB)\b/;
 /**
- * 账户实际用的币种（记账页选了账户，币种就跟着变）：账户上设了就用设的；没设的，名字是微信、支付宝、国内银行的算人民币；
- * 再不行看这个账户近一年的账单，过半（至少 3 笔）是同一种外币就用它；都没有就是主货币。
+ * 账户的币种：以账户设置里的为准（没单独设的就是主货币）。记一笔时选了账户，币种就跟着它；
+ * 以前还会按名字、记账时选过的币种、AI 的判断去猜，猜错了（欧元账户标成人民币）用户看不出是哪来的，改不掉，所以不再猜。
  */
 function edAcctCur(a) {
-  if (!a) return HOME;
-  if (a.currency) return a.currency;
-  // 记账时自己给这个账户选过的币种（比如中国银行选成欧元），比 AI 的判断优先
-  const pin = edPins()[String(a.id)];
-  if (pin) return pin;
-  const ai = edProfile()?.currency?.[String(a.id)];
-  if (ai) return ai;
-  if ((ED_CNY.test(a.name ?? '') || ED_CNY_ABBR.test(a.name ?? '')) && HOME !== 'CNY') return 'CNY';
-  const since = today() - 365, n = new Map();
-  let all = 0;
-  for (const t of state.data.tx.values()) {
-    if (t.accountId !== a.id || t.date < since) continue;
-    all++; const c = edForeign(t) ? t.currency : HOME; n.set(c, (n.get(c) ?? 0) + 1);
-  }
-  const [c, k] = [...n.entries()].sort((x, y) => y[1] - x[1])[0] ?? [HOME, 0];
-  return c !== HOME && k >= 3 && k * 2 > all ? c : HOME;
+  return a ? a.currency || HOME : HOME;
 }
 // ---- AI 分析账户（和手机端 ai/AccountProfile.kt 一样）：每个账户平时用什么货币、默认用哪个账户。
 // 结果存在共享设置 accountProfile 里：{ default, currency: { 账户 id: 'CNY' }, sig, at }。账户清单变了或超过 30 天，重新分析一次。
@@ -571,9 +556,9 @@ function edPop(e) {
   if (p === 'acc' || p === 'to') {
     const sel = p === 'to' ? edTo(e)?.id : e.accountId;
     title = p === 'to' ? tr('转入账户', 'To account') : e.kind === KIND.TRANSFER ? tr('转出账户', 'From account') : tr('账户', 'Account');
-    // 账户多（几十个）时改成能搜索的列表（和手机端 ChipPicker 一样，超过 8 个）
-    search = edAccounts(sel).filter((a) => p !== 'to' || a.id !== e.accountId).length > 8;
-    body = edPopList(e);
+    // 排成三栏的格子（一屏看全，不用滑）；账户很多（超过 15 个）时上面加搜索
+    search = edAccounts(sel).filter((a) => p !== 'to' || a.id !== e.accountId).length > 15;
+    cls = 'accs'; body = edPopList(e);
   } else if (p === 'cur') {
     title = tr('币种', 'Currency'); search = true; body = edPopList(e);
   } else if (p === 'offset' || p === 'links') {
@@ -612,7 +597,8 @@ function edPop(e) {
     const on = edTags(e), all = [...on.filter((x) => !edKnownTags().includes(x)), ...edKnownTags()];
     title = tr('标签', 'Tags');
     body = `<div class="ed-chips">${all.map((x) => { const logo = edTagLogo(x, 24); return `<button class="chip ed-tagpick ${logo ? 'ed-tagchip' : ''} ${on.includes(x) ? 'on' : ''}" data-act="ed-tag" data-v="${h(x)}">${logo}<span>${logo ? '' : '#'}${h(x)}</span></button>`; }).join('') || `<span class="muted small">${tr('暂无标签', 'No tags yet')}</span>`}</div>
-      <div class="ed-new"><input id="ed-newtag" placeholder="${tr('新标签', 'New tag')}" enterkeyhint="done" autocomplete="off"><button class="btn primary" data-act="ed-tags-done">${tr('好', 'Done')}</button></div>`;
+      <div class="ed-new"><input id="ed-newtag" placeholder="${tr('新标签', 'New tag')}" enterkeyhint="done" autocomplete="off"><button class="btn primary" data-act="ed-tags-done">${tr('确认', 'OK')}</button></div>
+      <div class="ed-eqbtns"><button class="btn" data-act="ed-tags-cancel">${tr('取消', 'Cancel')}</button></div>`;
   }
   const top = search
     ? `<div class="ed-pophead"><label class="ed-search">${ED_SEARCH_SVG}<input id="ed-q" value="${h(e._q ?? '')}" placeholder="${p === 'offset' ? tr('搜索分类或备注，如 医保、房租', 'Search category or note') : tr('搜索', 'Search')}" autocomplete="off" enterkeyhint="search" aria-label="${h(title)}"></label><button class="ed-x" data-act="ed-pick-x" aria-label="${tr('关闭', 'Close')}">✕</button></div>`
@@ -742,11 +728,6 @@ async function saveEditing(again = false) {
     // 报销收入：新关联的支出标成已报销，不再关联的改回待报销（links.js）
     if (typeof lkSyncClaims === 'function') await lkSyncClaims(before, t);
     store.set('hl.lastAccount', t.accountId);
-    // 自己选过币种：把这个账户记成这种货币，下次选它就默认这个币种（和手机同步）
-    if (e._curUser) {
-      const cur = edCur(e), acc = state.data.account.get(t.accountId);
-      if (acc && cur !== edAcctCur(acc)) await shared.set('accountPins', { ...edPins(), [String(acc.id)]: cur }).catch(() => {});
-    }
     if (t.project) rememberName('hl.projects', t.project);
     if (t.fund) rememberName('hl.funds', t.fund);
     state.error = '';
@@ -1377,7 +1358,9 @@ MOD.actions.push(async (act, v, el) => {
     // 再点一次已选中的子分类 = 取消，只记到一级分类
     case 'ed-sub': { const { top, leafId } = edCats(e); e.categoryId = leafId === Number(v) ? top.id : Number(v); e._arc = null; edCollect(e, leafId); break; }
     case 'ed-arc-x': e._arc = null; break;
-    case 'ed-pick': e._pick = v; e._q = ''; break;
+    // 打开标签面板时记下原来的标签：点"取消"就恢复
+    case 'ed-pick': e._pick = v; e._q = ''; if (v === 'tags') e._tagsWas = e.tags ?? ''; break;
+    case 'ed-tags-cancel': e.tags = e._tagsWas ?? e.tags; e._pick = null; break;
     case 'ed-pick-close': e._pick = null; break; // 面板里面的点击会先碰到 data-act="noop"，到这里的只有背景
     case 'ed-pick-x': e._pick = null; break;
     case 'ed-set': {
