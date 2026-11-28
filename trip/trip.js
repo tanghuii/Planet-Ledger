@@ -292,8 +292,8 @@ function accountForm() {
     <div class="sync-line" data-s="${C.state}"><i></i>${h(syncLabel())}${C.last ? `<span class="muted"> · ${new Date(C.last).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</span>` : ''}</div>
     <div class="acts"><button class="btn danger" data-act="sign-out">退出登录</button><button class="btn primary" data-act="sync-now">立即同步</button></div>`;
 }
-const CCS = [['+86', '中国大陆'], ['+852', '中国香港'], ['+853', '中国澳门'], ['+886', '中国台湾'], ['+31', '荷兰'], ['+49', '德国'], ['+33', '法国'], ['+44', '英国'], ['+39', '意大利'], ['+34', '西班牙'], ['+1', '美国/加拿大'], ['+81', '日本'], ['+82', '韩国'], ['+65', '新加坡'], ['+61', '澳大利亚']];
-const newGate = () => ({ via: 'email', mode: ls.get('trip.seen', false) ? 'login' : 'signup', email: '', pass: '', pass2: '', cc: '+86', phone: '', code: '' });
+const CCS = [['+31', '荷兰'], ['+49', '德国'], ['+32', '比利时'], ['+352', '卢森堡'], ['+33', '法国'], ['+44', '英国'], ['+353', '爱尔兰'], ['+39', '意大利'], ['+34', '西班牙'], ['+351', '葡萄牙'], ['+41', '瑞士'], ['+43', '奥地利'], ['+45', '丹麦'], ['+46', '瑞典'], ['+47', '挪威'], ['+358', '芬兰'], ['+354', '冰岛'], ['+48', '波兰'], ['+420', '捷克'], ['+36', '匈牙利'], ['+30', '希腊']];
+const newGate = () => ({ via: 'email', mode: ls.get('trip.seen', false) ? 'login' : 'signup', email: '', pass: '', pass2: '', cc: '+31', phone: '', code: '' });
 const phoneOf = (g) => g.cc + String(g.phone ?? '').replace(/\D/g, '').replace(/^0+/, '');
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
@@ -315,7 +315,7 @@ function gateView() {
         <input data-f="phone" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="手机号" value="${h(g.phone ?? '')}"></div>
       <div class="phone-row"><input data-f="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="短信验证码" value="${h(g.code ?? '')}">
         <button class="btn" data-act="g-otp">${g.codeSent ? '重新获取' : '获取验证码'}</button></div>
-      <p class="muted small" style="margin:0">未注册的手机号验证后自动注册。</p>` : `
+      <p class="muted small" style="margin:0">目前支持欧洲手机号。未注册的号码验证后自动注册。</p>` : `
       <div class="seg"><button class="${g.mode === 'signup' ? 'on' : ''}" data-act="g-mode" data-v="signup">注册</button><button class="${g.mode === 'login' ? 'on' : ''}" data-act="g-mode" data-v="login">登录</button></div>
       <label class="f">邮箱<input data-f="email" type="email" inputmode="email" autocomplete="username" autocapitalize="off" maxlength="80" value="${h(g.email ?? '')}"></label>
       <label class="f">密码${g.mode === 'signup' ? '（至少 6 位）' : ''}<input type="password" data-f="pass" autocomplete="${g.mode === 'signup' ? 'new-password' : 'current-password'}" value="${h(g.pass)}"></label>

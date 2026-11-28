@@ -929,8 +929,8 @@ MOD.actions.push(async (act, v) => {
   return true;
 });
 
-const PHONE_CCS = [['+86', '中国大陆'], ['+852', '中国香港'], ['+853', '中国澳门'], ['+886', '中国台湾'], ['+31', '荷兰'], ['+49', '德国'], ['+33', '法国'], ['+44', '英国'], ['+39', '意大利'], ['+34', '西班牙'], ['+1', '美国/加拿大'], ['+81', '日本'], ['+82', '韩国'], ['+65', '新加坡'], ['+61', '澳大利亚']];
-const phoneE164 = () => (document.getElementById('l-cc')?.value || '+86') + String(document.getElementById('l-phone')?.value || '').replace(/\D/g, '').replace(/^0+/, '');
+const PHONE_CCS = [['+31', '荷兰'], ['+49', '德国'], ['+32', '比利时'], ['+352', '卢森堡'], ['+33', '法国'], ['+44', '英国'], ['+353', '爱尔兰'], ['+39', '意大利'], ['+34', '西班牙'], ['+351', '葡萄牙'], ['+41', '瑞士'], ['+43', '奥地利'], ['+45', '丹麦'], ['+46', '瑞典'], ['+47', '挪威'], ['+358', '芬兰'], ['+354', '冰岛'], ['+48', '波兰'], ['+420', '捷克'], ['+36', '匈牙利'], ['+30', '希腊']];
+const phoneE164 = () => (document.getElementById('l-cc')?.value || '+31') + String(document.getElementById('l-phone')?.value || '').replace(/\D/g, '').replace(/^0+/, '');
 function loginView() {
   const c = state.cfg, mode = state.authMode || 'login', dis = state.loading ? 'disabled' : '';
   const pass = (id, label) => `<label class="f pw">${label}<input id="${id}" type="password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}"><button type="button" class="eye" data-act="pw-eye" data-v="${id}">${tr('显示', 'Show')}</button></label>`;
@@ -938,10 +938,10 @@ function loginView() {
   const heading = { phone: tr('手机号登录', 'Sign in with phone'), login: tr('登录', 'Sign in'), register: tr('注册新账号', 'Create an account'), forgot: tr('找回密码', 'Reset password'), reset: tr('设置新密码', 'Set a new password'), sent: tr('查收邮件', 'Check your email') }[mode];
   const email = `<label class="f">${tr('邮箱', 'Email')}<input id="l-email" type="email" autocomplete="username" inputmode="email" value="${h(state.authEmail || '')}"></label>`;
   if (state.phoneOn === undefined) { state.phoneOn = false; cloudFetch('/auth/v1/settings', { headers: { apikey: state.cfg.key } }).then((r) => r.json()).then((j) => { if (j?.external?.phone) { state.phoneOn = true; if (!state.session) render(); } }).catch(() => {}); }
-  const phoneBox = mode === 'phone' ? `<div class="phone-row"><select id="l-cc">${PHONE_CCS.map(([c, n]) => `<option value="${c}" ${(state.authCc || '+86') === c ? 'selected' : ''}>${n} ${c}</option>`).join('')}</select>
+  const phoneBox = mode === 'phone' ? `<div class="phone-row"><select id="l-cc">${PHONE_CCS.map(([c, n]) => `<option value="${c}" ${(state.authCc || '+31') === c ? 'selected' : ''}>${n} ${c}</option>`).join('')}</select>
       <input id="l-phone" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="${tr('手机号', 'Phone number')}" value="${h(state.authPhone || '')}"></div>
     <div class="phone-row"><input id="l-code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="${tr('短信验证码', 'SMS code')}"><button class="btn" data-act="phone-otp" ${dis}>${state.otpAt ? tr('重新获取', 'Resend') : tr('获取验证码', 'Get code')}</button></div>
-    <p class="hint">${tr('未注册的手机号验证后自动注册。', 'New numbers are registered automatically after verification.')}</p>` : '';
+    <p class="hint">${tr('目前支持欧洲手机号。未注册的号码验证后自动注册。', 'European numbers only for now. New numbers are registered automatically after verification.')}</p>` : '';
   // 邮件已发出：告诉用户发到哪了、接下来点什么，并能重发
   // 注册后的激活：和 App 一样——"账户激活邮件已发送"，点"已激活"用刚输的账号密码直接登录（密码只留在内存里）
   const sentBox = mode === 'sent' ? (state.sentKind === 'recovery'
