@@ -20,7 +20,8 @@ let planetUid = 0;
  */
 function planetSvg(p, { px = 48, mood = 1, spin = true, face = true, cls = '', label = '' } = {}) {
   if (typeof p === 'string') p = planetByKey(p) ?? PLANET_BRAND;
-  const id = 'pl' + (++planetUid), E = p.extent / p.scale, s = p.scale;
+  // 小程序里每颗星单独画成一张图，id 不会撞：用固定的，同一颗星每次画出来一字不差，不用每次重发（网页里同页多颗星要各自不同）
+  const id = typeof IS_MP !== 'undefined' && IS_MP ? 'pl' : 'pl' + (++planetUid), E = p.extent / p.scale, s = p.scale;
   const still = !spin || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const path = (d, fill, a = 1) => `<path d="${d}" fill="${fill}"${a < 1 ? ` fill-opacity="${a}"` : ''}/>`;
   const ring = (d, r) => `<path d="${d}" fill="none" stroke="${r[3]}" stroke-opacity="${r[4]}" stroke-width="${r[2]}" stroke-linecap="round"/>`;

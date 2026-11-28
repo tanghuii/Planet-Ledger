@@ -227,13 +227,21 @@ async function api(method, path, body, { auth = true, prefer } = {}) {
   return json;
 }
 
+/** 行星旅行记账（/trip/）注册的用户名账号：用户名换算成一个内部邮箱（和 supabase/trips.sql 的 trip_signup 同一规则） */
+async function usernameEmail(name) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(name.trim().toLowerCase()));
+  return 'u' + [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32) + '@users.planet.tanghui.app';
+}
 function saveSession(o) {
-  state.session = { access: o.access_token, refresh: o.refresh_token, expires: Date.now() + (o.expires_in ?? 3600) * 1000, user: o.user.id, email: o.user.email };
+  state.session = { access: o.access_token, refresh: o.refresh_token, expires: Date.now() + (o.expires_in ?? 3600) * 1000, user: o.user.id, email: o.user.email, name: o.user.user_metadata?.username || '' };
   store.set('hl.session', state.session);
 }
 async function accessToken() {
-  const s = state.session;
+  let s = state.session;
   if (!s) throw new Error(tr('暂未登录。', 'Not signed in.'));
+  // 行星旅行记账（/trip/）和这里共用 hl.session：那边刚换过凭证就用新的，免得拿旧的去换、被当成失效
+  const fresh = store.get('hl.session', null);
+  if (fresh?.user === s.user && fresh.expires > s.expires) state.session = s = fresh;
   if (Date.now() < s.expires - 60000) return s.access;
   saveSession(await api('POST', '/auth/v1/token?grant_type=refresh_token', { refresh_token: s.refresh }, { auth: false }));
   return state.session.access;
@@ -930,7 +938,9 @@ function loginView() {
   const pass = (id, label) => `<label class="f pw">${label}<input id="${id}" type="password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}"><button type="button" class="eye" data-act="pw-eye" data-v="${id}">${tr('显示', 'Show')}</button></label>`;
   const title = { login: tr('登录', 'Sign in'), register: tr('注册', 'Create account'), forgot: tr('发送重设邮件', 'Send reset link'), reset: tr('保存新密码', 'Save new password'), sent: '' }[mode];
   const heading = { login: tr('登录', 'Sign in'), register: tr('注册新账号', 'Create an account'), forgot: tr('找回密码', 'Reset password'), reset: tr('设置新密码', 'Set a new password'), sent: tr('查收邮件', 'Check your email') }[mode];
-  const email = `<label class="f">${tr('邮箱', 'Email')}<input id="l-email" type="email" autocomplete="username" inputmode="email" value="${h(state.authEmail || '')}"></label>`;
+  const email = mode === 'login'
+    ? `<label class="f">${tr('邮箱或用户名', 'Email or username')}<input id="l-email" type="text" autocomplete="username" autocapitalize="off" value="${h(state.authEmail || '')}"></label>`
+    : `<label class="f">${tr('邮箱', 'Email')}<input id="l-email" type="email" autocomplete="username" inputmode="email" value="${h(state.authEmail || '')}"></label>`;
   // 邮件已发出：告诉用户发到哪了、接下来点什么，并能重发
   // 注册后的激活：和 App 一样——"账户激活邮件已发送"，点"已激活"用刚输的账号密码直接登录（密码只留在内存里）
   const sentBox = mode === 'sent' ? (state.sentKind === 'recovery'
@@ -1389,7 +1399,7 @@ app.addEventListener('click', async (ev) => {
       if (mode !== 'reset') state.authEmail = email;
       state.loading = true; state.error = ''; state.notice = ''; state.unconfirmed = false; render();
       try {
-        if (mode !== 'reset' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error(tr('请填写正确的邮箱。', 'Please enter a valid email.'));
+        if (mode !== 'reset' && !(mode === 'login' && email && !email.includes('@')) && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error(tr('请填写正确的邮箱。', 'Please enter a valid email.'));
         if (mode !== 'forgot' && pass.length < 6) throw new Error(tr('密码至少 6 位。', 'Password needs at least 6 characters.'));
         if ((mode === 'register' || mode === 'reset') && pass !== pass2) throw new Error(tr('两次输入的密码不一致。', 'The passwords don\'t match.'));
         if (mode === 'forgot') {
@@ -1407,7 +1417,7 @@ app.addEventListener('click', async (ev) => {
         }
         const o = mode === 'register'
           ? await api('POST', '/auth/v1/signup?redirect_to=' + HERE, { email, password: pass }, { auth: false })
-          : await api('POST', '/auth/v1/token?grant_type=password', { email, password: pass }, { auth: false });
+          : await api('POST', '/auth/v1/token?grant_type=password', { email: email.includes('@') ? email : await usernameEmail(email), password: pass }, { auth: false });
         // 开着邮箱验证时，注册不会直接给登录凭证；已注册过的邮箱 Supabase 也会假装成功（identities 为空）
         if (!o.access_token) {
           state.loading = false;
@@ -1437,7 +1447,7 @@ app.addEventListener('click', async (ev) => {
     case 'new': state.error = ''; startEdit(null); break;
     case 'edit': state.error = ''; startEdit(state.data.tx.get(Number(v))); break;
     case 'e-kind': edKind(Number(v)); break;
-    case 'close': case 'close-backdrop': state.editing = null; state.error = ''; render(); break;
+    case 'close': case 'close-backdrop': if (state.editing && typeof edCloseSheet === 'function') edCloseSheet(); else { state.editing = null; state.error = ''; render(); } break;
     case 'save': await saveEditing(); break;
     case 'delete': await edDeleteEditing(); break;
   }

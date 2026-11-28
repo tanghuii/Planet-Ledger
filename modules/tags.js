@@ -37,11 +37,11 @@ function tagInitials(tag) {
   // 和手机端一样按 UTF-16 码元一个个看
   for (let n = 0; n < tag.length; n++) {
     const ch = tag[n];
-    if (/\p{Script=Han}/u.test(ch)) {
+    if (RE_HAN.test(ch)) {
       let i = -1;
       if (TG_PY) for (let k = 0; k < TG_PY_BOUNDS.length && TG_PY.compare(ch, TG_PY_BOUNDS[k]) >= 0; k++) i = k;
       letters += i >= 0 ? TG_PY_LETTERS[i] : ch; inWord = false;
-    } else if (/\p{L}/u.test(ch)) { if (!inWord) letters += ch.toUpperCase(); inWord = true; } else inWord = false;
+    } else if (RE_LETTER.test(ch)) { if (!inWord) letters += ch.toUpperCase(); inWord = true; } else inWord = false;
     if (letters.length >= 2) break;
   }
   const out = letters + digits || '#';

@@ -112,3 +112,14 @@
 .ed-pop.accs .ed-opt small { display: block; margin-top: 2px; font-size: 11px; font-weight: 500; }
 .ed-pop.accs .ed-opt.on { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
 .ed-pop.accs .ed-opt > svg.ed-ic { position: absolute; top: 7px; right: 7px; width: 14px; height: 14px; }
+
+/* 记账页打开时从下面滑上来、背景渐暗；关掉时往下滑、淡出（edCloseSheet 加 ed-closing，播完再拿掉） */
+.modal.ed-modal.ed-enter { animation: ed-dim-in .22s ease-out both; }
+.ed-modal.ed-enter .card.ed-sheet { animation: ed-sheet-in .28s cubic-bezier(.2, .8, .2, 1) both; }
+.modal.ed-modal.ed-closing { animation: ed-dim-out .2s ease-in both; pointer-events: none; }
+.ed-modal.ed-closing .card.ed-sheet { animation: ed-sheet-out .2s cubic-bezier(.4, 0, 1, 1) both; }
+@keyframes ed-dim-in { from { background-color: transparent; } }
+@keyframes ed-dim-out { to { background-color: transparent; } }
+@keyframes ed-sheet-in { from { transform: translateY(64px); opacity: .3; } }
+@keyframes ed-sheet-out { to { transform: translateY(72px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .modal.ed-modal.ed-enter, .modal.ed-modal.ed-closing, .ed-modal.ed-enter .card.ed-sheet, .ed-modal.ed-closing .card.ed-sheet { animation: none; } }

@@ -789,7 +789,7 @@ function sbMentions(note, ym) {
   const n = String(note ?? '').toLowerCase();
   // 前面紧挨着的字符：\b 前面不能是字母数字（含中文，同 Android 的 Unicode 规则）；"11月" 前面不能是数字
   const hits = (word, bad) => { for (let i = n.indexOf(word); i >= 0; i = n.indexOf(word, i + 1)) if (i === 0 || !bad.test(n[i - 1])) return true; return false; };
-  const wordChar = /[\p{L}\p{N}_]/u, digit = /\d/;
+  const wordChar = RE_WORDCHAR, digit = /\d/;
   if (SB_MONTHS[ym.m - 1].some((w) => hits(w, wordChar))) return true;
   if (n.includes(`${ym.y}-${String(ym.m).padStart(2, '0')}`)) return true;
   for (const m of n.matchAll(new RegExp(`${ym.m}\\s*月`, 'g'))) if (m.index === 0 || !digit.test(n[m.index - 1])) return true;

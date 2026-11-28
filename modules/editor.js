@@ -504,7 +504,10 @@ function editorView() {
     : `<button class="ed-key ${'⌫+−'.includes(k) ? 'op' : ''}" data-act="ed-key" data-v="${k}" ${k === '⌫' ? `aria-label="${tr('退格', 'Backspace')}"` : ''}>${k}</button>`;
   const keys = ['1', '2', '3', '⌫', '4', '5', '6', '+', '7', '8', '9', '−', e._isNew ? 'AGAIN' : 'C', '0', '.', 'SAVE'];
   const heading = e._isNew ? tr('记一笔', 'New') : tr('修改', 'Edit');
-  return `<div class="modal ed-modal" data-act="close-backdrop"><div class="card ed-sheet" role="dialog" aria-label="${heading}">
+  // 第一次画出来时从下面滑上来（ed-enter）；之后重画不再播（不然每点一下分类都会重播一遍）
+  const enter = !e._entered;
+  e._entered = true;
+  return `<div class="modal ed-modal${enter ? ' ed-enter' : ''}${e._closing ? ' ed-closing' : ''}" data-act="close-backdrop"><div class="card ed-sheet" role="dialog" aria-label="${heading}">
     <div class="ed-head"><button class="ed-x" data-act="close" aria-label="${tr('关闭', 'Close')}">✕</button><b>${heading}</b>${e._isNew ? '' : `<button class="ed-x ed-del" data-act="delete" aria-label="${tr('删除', 'Delete')}">${edSvg('trash')}</button>`}${seg('e-kind', [[0, tr('支出', 'Out')], [1, tr('收入', 'In')], [2, tr('转账', 'Move')]], e.kind)}</div>
     ${edImportStrip(e)}${edAmountCard(e)}
     <div class="ed-scroll${e._arc ? ' arc' : ''}">
@@ -724,9 +727,14 @@ async function saveEditing(again = false) {
   const star = () => { if (e._isNew && typeof plShootingStar === 'function') plShootingStar(); };
   try {
     const before = state.data.tx.get(t.id) ?? null;
-    await saveRecord('tx', t);
-    // 报销收入：新关联的支出标成已报销，不再关联的改回待报销（links.js）
-    if (typeof lkSyncClaims === 'function') await lkSyncClaims(before, t);
+    // 不等云端：saveRecord 一调用本机就改好了（列表、详情马上是新的），上传在后台进行。
+    // 以前等上传完才关记账页，手机上要卡一秒左右（小程序经云函数中转更慢）。断网会排队稍后再传；
+    // 云端拒绝（比如登录过期）时 saveRecord 会把本机的改动退回去，这里再提示一句
+    const saving = saveRecord('tx', t)
+      // 报销收入：新关联的支出标成已报销，不再关联的改回待报销（links.js）
+      .then(() => (typeof lkSyncClaims === 'function' ? lkSyncClaims(before, t) : null))
+      .catch((err) => { edToast(tr('未能保存：', 'Not saved: ') + err.message); render(); });
+    void saving;
     store.set('hl.lastAccount', t.accountId);
     if (t.project) rememberName('hl.projects', t.project);
     if (t.fund) rememberName('hl.funds', t.fund);
@@ -738,12 +746,29 @@ async function saveEditing(again = false) {
       star();
       return;
     }
-    state.editing = null;
-    render();
+    edCloseSheet();
     star();
     return;
   } catch (err) { state.error = err.message; }
   render();
+}
+
+/** 关闭记账页要多久（和 CSS 的 ed-sheet-out 一致）。 */
+const ED_CLOSE_MS = 200;
+/**
+ * 关掉记账页：先下滑淡出（只加一个 class，不重画，小程序里走快速更新），播完再真的关掉、重画后面的页面。
+ * 播的这一小会儿里记账页不接点按（CSS 的 pointer-events），免得点两下。
+ */
+function edCloseSheet() {
+  const e = state.editing;
+  if (!e) return;
+  if (e._closing) return;
+  e._closing = true;
+  const m = document.querySelector('.ed-modal');
+  if (!m) { state.editing = null; state.error = ''; render(); return; }
+  m.classList.remove('ed-enter');
+  m.classList.add('ed-closing');
+  setTimeout(() => { if (state.editing === e) { state.editing = null; state.error = ''; render(); } }, ED_CLOSE_MS);
 }
 
 /** 记账页里的"删除"：直接删，底部给几秒撤销。 */
@@ -1277,7 +1302,7 @@ document.addEventListener('keydown', (ev) => {
     : ev.key === '*' ? '×' : ev.key === '/' ? '÷' : ev.key === 'Backspace' ? '⌫' : null;
   if (k) { ev.preventDefault(); edPress(k); }
   else if (ev.key === 'Enter') { ev.preventDefault(); saveEditing(); }
-  else if (ev.key === 'Escape') { if (e._pick) e._pick = null; else { state.editing = null; state.error = ''; } edRefresh(); }
+  else if (ev.key === 'Escape') { if (e._pick) { e._pick = null; edRefresh(); } else edCloseSheet(); }
 });
 // 长按退格 = 清空
 {
