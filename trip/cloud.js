@@ -122,12 +122,7 @@ function drop(t) {
 
 async function afterLogin() {
   const prev = ls.get('trip.user', null), me = C.session.user;
-  if (prev && prev !== me) {
-    const codes = S.trips.filter((t) => t.cloud).map((t) => t.cloud.code);
-    for (const t of S.trips.filter((x) => x.cloud)) drop(t);
-    C.dirty = {}; C.since = '';
-    for (const c of codes) { try { await api('POST', '/rest/v1/rpc/join_trip', { c }); } catch (e) {} }
-  }
+  if (prev && prev !== me) { S.trips = []; S.tid = null; C.dirty = {}; C.since = ''; }
   ls.set('trip.user', me); ls.set('trip.seen', true);
   await loadNick();
   if (typeof resumeInvite === 'function') await resumeInvite();

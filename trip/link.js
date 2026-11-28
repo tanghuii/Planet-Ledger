@@ -27,7 +27,17 @@ async function loadLedgerData() {
   return { home, ledgers: ledgers.length ? ledgers : [{ id: 1, name: '默认账本' }], accounts, cats };
 }
 
-function pickCategory(cats, key) {
+const SUB_MATCH = {
+  meal: ['正餐', '餐饮'], snack: ['快餐', '小吃', '零食'], coffee: ['咖啡', '饮品', '饮料'], bar: ['酒吧', '酒水'], market: ['超市', '日用品', '买菜'],
+  flight: ['飞机', '机票', '航班'], train: ['火车', '高铁', '火车票', '铁路'], transit: ['公交地铁', '地铁', '公交', '公共交通'], taxi: ['出租车', '打车', '网约车'],
+  rental: ['租车'], fuel: ['加油', '油费', '充电'], parking: ['停车', '停车费', '过路费'], ferry: ['轮渡', '船票'],
+  hotel: ['酒店', '住宿'], bnb: ['民宿', '住宿'], hostel: ['青旅', '住宿'], camp: ['露营', '住宿'],
+  ticket: ['门票', '景点'], museum: ['博物馆', '门票'], show: ['演出', '娱乐'], tour: ['旅游', '旅行'], activity: ['娱乐', '休闲'],
+  souvenir: ['纪念品', '购物'], clothes: ['服饰', '衣服', '服装'], local: ['特产', '购物'], daily: ['药品', '医疗', '日用品'],
+  visa: ['签证', '证件'], insurance: ['保险'], telecom: ['通讯', '话费', '流量'], tip: ['小费'],
+};
+function pickCategory(cats, key, sub) {
+  for (const n of SUB_MATCH[sub] ?? []) { const c = cats.find((x) => x.name === n); if (c && !cats.some((y) => y.parentId === c.id)) return c.id; }
   const leafOf = (c) => cats.find((x) => x.parentId === c.id && x.name === c.name) ?? cats.find((x) => x.parentId === c.id) ?? c;
   for (const n of CAT_MATCH[key] ?? CAT_MATCH.other) {
     const c = cats.find((x) => x.name === n);
@@ -72,9 +82,9 @@ async function pushToLedger(t, mid, ledgerId, accountId, data) {
     const payer = mname(t, x.payer), who = x.payer === mid ? '本人付款' : `${payer} 付款`;
     rows.push({ user_id: C.session.user, kind: 'tx', id, deleted: false, data: {
       id, kind: 0, amountCents: await toHome(cents, t.cur, data.home, x.date),
-      categoryId: keep?.categoryId ?? pickCategory(data.cats, x.cat), accountId: keep?.accountId ?? accountId, toAccountId: 0,
+      categoryId: keep?.categoryId ?? pickCategory(data.cats, x.cat, x.sub), accountId: keep?.accountId ?? accountId, toAccountId: 0,
       ledgerId: keep?.ledgerId ?? ledgerId, date: epochDayOf(x.date),
-      note: `${x.title || catOf(x.cat).n}（${who}）`, tags: keep?.tags ?? '', reimburse: 0, createdAt: keep?.createdAt ?? Date.now(),
+      note: `${x.title || labelOf(x)}（${who}）`, tags: keep?.tags ?? '', reimburse: 0, createdAt: keep?.createdAt ?? Date.now(),
       currency: foreign ? t.cur : '', origCents: foreign ? cents : 0, excluded: false, offsetOf: 0, offsetParts: '',
       project: keep?.project ?? t.name, fund: keep?.fund ?? '',
     } });

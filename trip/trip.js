@@ -2,12 +2,48 @@
 
 const KEY = 'trip.ledger.v1';
 const CATS = [
-  { k: 'food', n: '餐饮', c: '#FF8A5B', i: '<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 3c-2.2 2-2.2 6 0 8v10"/>' },
-  { k: 'move', n: '交通', c: '#4FA3FF', i: '<rect x="4" y="4" width="16" height="13" rx="3"/><path d="M4 11h16M8 21l-1-4M16 21l1-4"/>' },
-  { k: 'stay', n: '住宿', c: '#8C7BFF', i: '<path d="M3 19V6M3 14h18v5M21 14a3 3 0 0 0-3-3h-7v3"/><circle cx="7" cy="10.5" r="1.6"/>' },
-  { k: 'fun', n: '门票', c: '#2BC48A', i: '<path d="M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4z"/><path d="M14 8v8" stroke-dasharray="2 2"/>' },
-  { k: 'shop', n: '购物', c: '#FF6FA8', i: '<path d="M5 8h14l-1 12H6z"/><path d="M9 8a3 3 0 0 1 6 0"/>' },
-  { k: 'other', n: '其他', c: '#F5B83D', i: '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>' },
+  { k: 'food', n: '餐饮', c: '#FF8A5B', i: '<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 3c-2.2 2-2.2 6 0 8v10"/>', s: [
+    { k: 'meal', n: '正餐', w: /正餐|晚餐|午餐|晚饭|午饭|大餐|饭店|餐厅|火锅|烧烤|restaurant|dinner|lunch/i },
+    { k: 'snack', n: '快餐小吃', i: '<path d="M4 10h16l-1.5 9h-13zM8 10l1-5M16 10l-1-5"/>', w: /快餐|小吃|汉堡|麦当劳|肯德基|kebab|döner|披萨|pizza|面包|早餐/i },
+    { k: 'coffee', n: '咖啡饮品', i: '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 11h1.5a2.5 2.5 0 0 1 0 5H16M8 3v3M12 3v3"/>', w: /咖啡|奶茶|饮料|果汁|coffee|café|starbucks|星巴克/i },
+    { k: 'bar', n: '酒吧', i: '<path d="M6 4h12l-6 8zM12 12v7M8 20h8"/>', w: /酒吧|啤酒|红酒|鸡尾酒|\bbar\b|pub|beer|wine/i },
+    { k: 'market', n: '超市', i: '<path d="M3 4h2l2.4 10.5h10L19 7H6"/><circle cx="9" cy="19" r="1.3"/><circle cx="17" cy="19" r="1.3"/>', w: /超市|便利店|采购|lidl|aldi|rewe|edeka|carrefour|albert heijn|spar/i },
+  ], w: /餐|饭|吃|午|晚|早|菜|火锅|烧烤|restaurant|lunch|dinner|brunch/i },
+  { k: 'move', n: '交通', c: '#4FA3FF', i: '<rect x="4" y="4" width="16" height="13" rx="3"/><path d="M4 11h16M8 21l-1-4M16 21l1-4"/>', s: [
+    { k: 'flight', n: '飞机', i: '<path d="M12 2.5c.8 0 1.3.9 1.3 2v4.7l7.2 4.3v1.9l-7.2-2.2v4.3l2 1.5v1.3L12 19.4l-3.3.9v-1.3l2-1.5v-4.3l-7.2 2.2v-1.9l7.2-4.3V4.5c0-1.1.5-2 1.3-2z"/>', w: /机票|航班|飞机|值机|行李托运|flight|airline|ryanair|easyjet|klm|lufthansa/i },
+    { k: 'train', n: '火车', i: '<rect x="6" y="3" width="12" height="14" rx="3"/><path d="M6 11h12M9 21l1.5-4M15 21l-1.5-4"/>', w: /火车|高铁|动车|铁路|列车|ICE|TGV|\bIC\b|eurostar|thalys|\bdb\b|\bns\b|sncf|train/i },
+    { k: 'transit', n: '公交地铁', i: '<rect x="5" y="3" width="14" height="14" rx="4"/><path d="M5 10h14M9 21l1-4M15 21l-1-4"/>', w: /公交|地铁|巴士|大巴|轻轨|电车|U-?Bahn|S-?Bahn|metro|bus|tram|ov-chipkaart|交通卡/i },
+    { k: 'taxi', n: '出租车', i: '<path d="M5 16v-4l2-5h10l2 5v4z"/><path d="M5 16v2M19 16v2M9.5 4h5"/>', w: /出租|打车|网约车|滴滴|uber|bolt|taxi|cab/i },
+    { k: 'rental', n: '租车', i: '<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2 2M14 9l2 2"/>', w: /租车|rental|hertz|sixt|europcar|avis/i },
+    { k: 'fuel', n: '加油', i: '<path d="M5 20V5h9v15M4 20h11M5 10h9M14 8l3 2v7a1.5 1.5 0 0 0 3 0V9l-3-3"/>', w: /加油|油费|汽油|充电|fuel|gas|petrol|tank/i },
+    { k: 'parking', n: '停车过路', i: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M10 16V8h3a2.5 2.5 0 0 1 0 5h-3"/>', w: /停车|过路|高速费|路费|vignette|toll|parking/i },
+    { k: 'ferry', n: '轮渡', i: '<path d="M3 17c2 1.5 4 1.5 6 0s4-1.5 6 0 4 1.5 6 0M5 14l1-5h12l1 5M9 9V5h6v4"/>', w: /轮渡|渡轮|游船|ferry|boat/i },
+  ] },
+  { k: 'stay', n: '住宿', c: '#8C7BFF', i: '<path d="M3 19V6M3 14h18v5M21 14a3 3 0 0 0-3-3h-7v3"/><circle cx="7" cy="10.5" r="1.6"/>', s: [
+    { k: 'hotel', n: '酒店', w: /酒店|宾馆|hotel|booking|ibis|marriott|hilton/i },
+    { k: 'bnb', n: '民宿', i: '<path d="M4 11l8-6 8 6M6 10v9h12v-9M10 19v-5h4v5"/>', w: /民宿|公寓|airbnb|apartment/i },
+    { k: 'hostel', n: '青旅', i: '<path d="M5 4v16M19 4v16M5 9h14M5 15h14"/>', w: /青旅|青年旅舍|床位|hostel/i },
+    { k: 'camp', n: '露营', i: '<path d="M3 19L12 5l9 14zM9 19l3-5 3 5"/>', w: /露营|营地|camping/i },
+  ], w: /住宿|房费/ },
+  { k: 'fun', n: '游玩', c: '#2BC48A', i: '<path d="M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4z"/><path d="M14 8v8" stroke-dasharray="2 2"/>', s: [
+    { k: 'ticket', n: '景点门票', w: /门票|景点|城堡|塔|乐园|ticket|entry/i },
+    { k: 'museum', n: '博物馆', i: '<path d="M3 9l9-5 9 5M5 9v9M9 9v9M15 9v9M19 9v9M3 20h18"/>', w: /博物馆|美术馆|展览|museum|gallery/i },
+    { k: 'show', n: '演出', i: '<path d="M9 18V6l10-2v12"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="16" r="2"/>', w: /演出|音乐会|话剧|歌剧|球赛|concert|opera|show/i },
+    { k: 'tour', n: '导游团费', i: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>', w: /导游|跟团|团费|一日游|tour|guide/i },
+    { k: 'activity', n: '活动体验', i: '<path d="M3 19l6-10 4 6 3-4 5 8z"/>', w: /体验|滑雪|潜水|温泉|骑行|徒步|spa|ski/i },
+  ] },
+  { k: 'shop', n: '购物', c: '#FF6FA8', i: '<path d="M5 8h14l-1 12H6z"/><path d="M9 8a3 3 0 0 1 6 0"/>', s: [
+    { k: 'souvenir', n: '纪念品', w: /纪念品|明信片|冰箱贴|souvenir/i },
+    { k: 'clothes', n: '服饰', i: '<path d="M8 4l-4 3 2 4 2-1v10h8V10l2 1 2-4-4-3c-1 1.5-2.5 2-4 2s-3-.5-4-2z"/>', w: /衣服|鞋|服饰|外套|帽子|zara|h&m|primark/i },
+    { k: 'local', n: '特产', i: '<rect x="4" y="9" width="16" height="11" rx="1"/><path d="M4 13h16M12 9v11"/><path d="M12 9c-2-4-6-3-5-1s5 1 5 1 4 1 5-1-3-3-5 1"/>', w: /特产|巧克力|奶酪|手信|伴手礼/i },
+    { k: 'daily', n: '药品日用', i: '<path d="M7.5 16.5l9-9a3.2 3.2 0 0 0-4.5-4.5l-9 9a3.2 3.2 0 0 0 4.5 4.5zM8 8l4.5 4.5"/>', w: /药|日用|洗漱|防晒|充电器|转换插头|pharmacy|\bdm\b|kruidvat/i },
+  ] },
+  { k: 'other', n: '其他', c: '#F5B83D', i: '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>', s: [
+    { k: 'visa', n: '签证证件', i: '<rect x="5" y="3" width="14" height="18" rx="2"/><circle cx="12" cy="10" r="3"/><path d="M9 16h6"/>', w: /签证|护照|证件|visa|passport/i },
+    { k: 'insurance', n: '保险', i: '<path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/>', w: /保险|insurance/i },
+    { k: 'telecom', n: '通讯流量', i: '<path d="M5 9a10 10 0 0 1 14 0M8 12.5a5.5 5.5 0 0 1 8 0"/><circle cx="12" cy="16.5" r="1.2"/>', w: /电话卡|流量|sim|esim|wifi|话费/i },
+    { k: 'tip', n: '小费', i: '<circle cx="12" cy="12" r="8"/><path d="M14.5 9.5c-.5-1-1.5-1.5-2.5-1.5-1.5 0-2.5.8-2.5 2s1 1.6 2.5 2 2.5.8 2.5 2-1 2-2.5 2c-1 0-2-.5-2.5-1.5M12 6.5v1.5M12 16v1.5"/>', w: /小费|\btip\b|trinkgeld|fooi/i },
+  ] },
 ];
 const PAY = { c: '#9AA3C7', i: '<path d="M4 9h14l-3-3M20 15H6l3 3"/>' };
 const CURS = ['CNY', 'EUR', 'USD', 'JPY', 'GBP', 'HKD', 'TWD', 'THB', 'KRW', 'SGD', 'AUD', 'CHF'];
@@ -15,7 +51,7 @@ const AV = ['#6c5ce7', '#ff6f9f', '#2b9dff', '#22b07d', '#f09a1a', '#a06bff', '#
 const WK = '日一二三四五六';
 
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; } };
-const S = { trips: load(), tid: null, tab: 'bills', m: null, g: null };
+const S = { trips: load(), tid: null, tab: 'bills', m: null, g: null, sel: null };
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S.trips)); } catch (e) {} };
 const app = document.getElementById('app');
 
@@ -24,6 +60,15 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const newId = () => crypto.randomUUID?.() ?? uid() + uid();
 const svg = (i) => `<svg viewBox="0 0 24 24">${i}</svg>`;
 const catOf = (k) => CATS.find((c) => c.k === k) ?? CATS[5];
+const subOf = (x) => catOf(x.cat).s.find((s) => s.k === x.sub) ?? null;
+const labelOf = (x) => subOf(x)?.n ?? catOf(x.cat).n;
+const iconOf = (x) => subOf(x)?.i ?? catOf(x.cat).i;
+function guessCat(text) {
+  if (!text) return null;
+  for (const c of CATS) for (const s of c.s) if (s.w?.test(text)) return { cat: c.k, sub: s.k };
+  for (const c of CATS) if (c.w?.test(text)) return { cat: c.k, sub: null };
+  return null;
+}
 const trip = () => S.trips.find((t) => t.id === S.tid);
 const mname = (t, id) => t.members.find((m) => m.id === id)?.name ?? '?';
 const toCents = (v) => { const n = Number(String(v ?? '').replace(',', '.').trim()); return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : 0; };
@@ -117,7 +162,7 @@ function tripView(t) {
     <div class="card cc tr-hero" style="--cc:${p.shade}"><div class="deco"><i></i><i></i><b></b><b></b></div>
       <div class="between" style="align-items:flex-start"><div><div class="muted small">总花费</div><div class="big">${money(tot, t.cur)}</div></div>${planetSvg(p, { px: 64, cls: 'planet' })}</div>
       <div class="tr-hero-sub"><div><div class="muted small">人均</div><b class="num">${money(n ? Math.round(tot / n) : 0, t.cur)}</b></div>
-        <div class="avs">${t.members.slice(0, 6).map((m) => avatar(t, m.id)).join('')}</div>
+        <div class="avs">${t.members.slice(0, 4).map((m) => avatar(t, m.id)).join('')}${t.members.length > 4 ? `<span class="av more">+${t.members.length - 4}</span>` : ''}</div>
         <div class="right"><div class="muted small">账单</div><b class="num">${exps(t).length} 笔</b></div></div></div>
     ${pendingFor(t).length ? `<button class="card click req-banner" data-act="reqs"><span class="badge">${pendingFor(t).length}</span><span class="txt">人申请加入此账本，等待你审批</span><span class="go">›</span></button>` : ''}
     <button class="invite" data-act="share"><span class="ic">${svg(INVITE_ICON)}</span>
@@ -125,7 +170,7 @@ function tripView(t) {
     <button class="card click to-ledger" data-act="link">${planetSvg(PLANET_BRAND, { px: 30, spin: false })}<span class="txt"><b>同步到行星记账</b><small>将本人分摊的支出记入个人账本</small></span><span class="go">›</span></button>
     <div class="seg tseg">${tabs.map(([k, l]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-v="${k}">${l}</button>`).join('')}</div>
     <div class="stack">${body}</div>
-    <button class="fab" data-act="add" aria-label="记一笔">＋</button></div>`;
+    ${S.sel ? selBar(t) : '<button class="fab" data-act="add" aria-label="记一笔">＋</button>'}</div>`;
 }
 
 function billsView(t) {
@@ -136,13 +181,52 @@ function billsView(t) {
     ${xs.map((x) => billRow(t, x)).join('')}</div>`).join('');
 }
 function billRow(t, x) {
-  if (x.kind === 'pay') return `<div class="row click" data-act="edit" data-id="${x.id}"><div class="tile" style="background:${PAY.c}">${svg(PAY.i)}</div>
+  const ck = S.sel ? `<span class="ck ${S.sel.has(x.id) ? 'on' : ''}"></span>` : '';
+  if (x.kind === 'pay') return `<div class="row click tx ${S.sel?.has(x.id) ? 'picked' : ''}" data-act="detail" data-id="${x.id}">${ck}<div class="tile" style="background:${PAY.c}">${svg(PAY.i)}</div>
     <div class="main"><div class="title">${h(mname(t, x.payer))} → ${h(mname(t, x.to))}</div><div class="sub">还款</div></div><div class="num muted">${money(x.cents, t.cur)}</div></div>`;
-  const c = catOf(x.cat), k = Object.values(shares(x)).filter((v) => v > 0).length;
+  const c = catOf(x.cat), k = Object.values(shares(x)).filter((v) => v > 0).length, sub = subOf(x);
   const who = k === t.members.length ? '全员' : `${k} 人`;
-  return `<div class="row click" data-act="edit" data-id="${x.id}"><div class="tile" style="background:${c.c}">${svg(c.i)}</div>
-    <div class="main"><div class="title">${h(x.title || c.n)}</div><div class="sub">${avatar(t, x.payer, 'sm')}${h(mname(t, x.payer))} 付 · ${who}${x.mode === 'amt' ? '按金额分' : '均分'}</div></div>
+  return `<div class="row click tx ${S.sel?.has(x.id) ? 'picked' : ''}" data-act="detail" data-id="${x.id}">${ck}<div class="tile" style="background:${c.c}">${svg(iconOf(x))}</div>
+    <div class="main"><div class="title">${h(x.title || labelOf(x))}${x.title && sub ? ` <span class="badge gray">${h(sub.n)}</span>` : ''}</div><div class="sub">${avatar(t, x.payer, 'sm')}${h(mname(t, x.payer))} 付 · ${who}${x.mode === 'amt' ? '按金额分' : '均分'}</div></div>
     <div class="amt"><span class="num">${money(x.cents, t.cur)}</span>${x.mode !== 'amt' && k > 1 ? `<span class="small muted">每人 ${money(Math.round(x.cents / k), t.cur)}</span>` : ''}</div></div>`;
+}
+
+function selBar(t) {
+  const xs = t.items.filter((x) => S.sel.has(x.id)), sum = xs.filter((x) => x.kind !== 'pay').reduce((s, x) => s + x.cents, 0);
+  const all = t.items.length > 0 && t.items.every((x) => S.sel.has(x.id));
+  return `<div class="selbar card"><button class="x" data-act="sel-exit" aria-label="退出多选">✕</button>
+    <div class="main"><b>已选 ${xs.length} 笔</b><div class="small muted">支出合计 ${money(sum, t.cur)}</div></div>
+    <button class="btn sm" data-act="sel-all">${all ? '全不选' : '全选'}</button><button class="btn sm danger" data-act="sel-del" ${xs.length ? '' : 'disabled'}>删除</button></div>`;
+}
+function detailForm(m) {
+  const t = trip(), x = t.items.find((y) => y.id === m.id);
+  if (!x) return `${head('账单详情')}<p class="muted">该账单已被删除。</p>`;
+  const kv = (k, v) => `<div class="kv"><span class="muted">${k}</span><span>${v}</span></div>`;
+  if (x.kind === 'pay') return `${head('还款详情')}
+    <div class="dt-hero"><div class="tile" style="background:${PAY.c}">${svg(PAY.i)}</div><div class="big num">${money(x.cents, t.cur)}</div></div>
+    ${kv('还款人', `${avatar(t, x.payer, 'sm')} ${h(mname(t, x.payer))}`)}${kv('收款人', `${avatar(t, x.to, 'sm')} ${h(mname(t, x.to))}`)}${kv('日期', dayLabel(x.date))}
+    <div class="acts"><button class="btn danger" data-act="del-one" data-id="${x.id}">删除</button><button class="btn primary" data-act="edit" data-id="${x.id}">编辑</button></div>`;
+  const c = catOf(x.cat), sub = subOf(x), sh = shares(x), mine = t.members.find(isMe);
+  const rows = t.members.filter((p) => sh[p.id] > 0).map((p) => `<div class="share-row ${isMe(p) ? 'me' : ''}">${avatar(t, p.id, 'sm')}<span class="nm">${h(p.name)}${meTag(p)}</span><b class="num">${money(sh[p.id], t.cur)}</b></div>`).join('');
+  return `${head('账单详情')}
+    <div class="dt-hero"><div class="tile" style="background:${c.c}">${svg(iconOf(x))}</div><div><div class="dt-title">${h(x.title || labelOf(x))}</div><div class="big num">${money(x.cents, t.cur)}</div></div></div>
+    ${kv('分类', h(c.n + (sub ? ' · ' + sub.n : '')))}${kv('日期', dayLabel(x.date))}${kv('付款人', `${avatar(t, x.payer, 'sm')} ${h(mname(t, x.payer))}`)}
+    ${kv('分摊方式', x.mode === 'amt' ? '按金额' : `均分 · ${Object.keys(sh).length} 人`)}
+    ${mine && sh[mine.id] ? kv('本人分摊', `<b class="num">${money(sh[mine.id], t.cur)}</b>`) : ''}
+    <div><span class="lbl">每人分摊</span><div class="share-list">${rows}</div></div>
+    <div class="acts"><button class="btn danger" data-act="del-one" data-id="${x.id}">删除</button><button class="btn" data-act="copy-one" data-id="${x.id}">复制</button><button class="btn primary" data-act="edit" data-id="${x.id}">编辑</button></div>`;
+}
+function delForm(m) {
+  const t = trip(), xs = t.items.filter((x) => m.ids.includes(x.id));
+  return `${head(xs.length > 1 ? `删除 ${xs.length} 笔账单` : '删除账单')}
+    <div class="del-list">${xs.slice(0, 6).map((x) => billRow(t, x).replace('data-act="detail"', '').replace(/<span class="ck[^>]*><\/span>/, '')).join('')}${xs.length > 6 ? `<p class="muted small">另有 ${xs.length - 6} 笔</p>` : ''}</div>
+    <p class="muted small" style="margin:0">删除后所有成员的账本将同步删除。</p>
+    <div class="acts"><button class="btn" data-act="close">取消</button><button class="btn danger" data-act="del-go">删除</button></div>`;
+}
+function copyExp(t, x) {
+  openExp(x);
+  Object.assign(S.m, { id: undefined, date: today() });
+  delete S.m.id;
 }
 
 function settleView(t) {
@@ -166,12 +250,14 @@ function statsView(t) {
   const tot = total(t);
   if (!tot) return `<div class="card empty">${planetSvg(t.planet, { px: 60, mood: 0 })}<p class="muted">暂无支出</p></div>`;
   const byCat = CATS.map((c) => [c, exps(t).filter((x) => catOf(x.cat) === c).reduce((s, x) => s + x.cents, 0)]).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
+  const subs = (c) => { const m = new Map(); for (const x of exps(t).filter((y) => catOf(y.cat) === c)) { const sb = subOf(x); const key = sb?.k ?? ''; m.set(key, [sb, (m.get(key)?.[1] ?? 0) + x.cents]); } return [...m.values()].sort((a, b) => b[1] - a[1]); };
   const L = ledger(t), byMem = t.members.map((m) => [m, L[m.id].owe]).sort((a, b) => b[1] - a[1]), mx = Math.max(1, ...byMem.map(([, v]) => v));
   const days = new Set(exps(t).map((x) => x.date)).size;
   return `<div class="card"><div class="hd"><span>按分类</span><span class="small muted">${days} 天 · 日均 ${money(Math.round(tot / days), t.cur)}</span></div>
     ${byCat.map(([c, v]) => `<div class="row"><div class="tile sm" style="background:${c.c}">${svg(c.i)}</div><div class="main"><div class="between"><span>${c.n}</span>
       <span><span class="small muted">${Math.round(v / tot * 100)}%</span> <span class="num">${money(v, t.cur)}</span></span></div>
-      <div class="bar"><i style="width:${v / tot * 100}%;background:${c.c}"></i></div></div></div>`).join('')}</div>
+      <div class="bar"><i style="width:${v / tot * 100}%;background:${c.c}"></i></div>
+      ${subs(c).some(([sb]) => sb) ? `<div class="subs">${subs(c).map(([sb, sv]) => `<span>${h(sb?.n ?? '未细分')} <b class="num">${money(sv, t.cur)}</b></span>`).join('')}</div>` : ''}</div></div>`).join('')}</div>
     <div class="card"><div class="hd">成员支出</div>
     ${byMem.map(([m, v]) => `<div class="row">${avatar(t, m.id)}<div class="main"><div class="between"><span>${h(m.name)}</span><span class="num">${money(v, t.cur)}</span></div>
       <div class="bar"><i style="width:${v / mx * 100}%;background:${AV[t.members.indexOf(m) % AV.length]}"></i></div></div></div>`).join('')}</div>`;
@@ -220,7 +306,7 @@ const syncBtn = () => `<button class="round ico sync" data-s="${C.state}" data-a
 function modalView() {
   const m = S.m;
   if (!m) return '';
-  const forms = { exp: expForm, pay: payForm, trip: tripForm, share: shareForm, account: accountForm, link: linkForm, joinnum: joinNumForm, reqs: reqsForm };
+  const forms = { exp: expForm, pay: payForm, trip: tripForm, share: shareForm, account: accountForm, link: linkForm, joinnum: joinNumForm, reqs: reqsForm, detail: detailForm, del: delForm };
   const inner = forms[m.type](m);
   return `<div class="modal" data-act="bg"><div class="card sheet">${inner}</div></div>`;
 }
@@ -235,7 +321,8 @@ function expForm(m) {
   return `${head(m.id ? '编辑账单' : '记一笔')}
     <div class="amt-in"><span>${h(sym(t.cur))}</span><input data-f="amount" inputmode="decimal" placeholder="0.00" value="${h(m.amount)}" ${m.id ? '' : 'autofocus'}></div>
     <input data-f="title" placeholder="备注（可空）" value="${h(m.title)}" maxlength="40">
-    <div><span class="lbl">分类</span><div class="chips">${CATS.map((c) => `<button class="chip ${m.cat === c.k ? 'on' : ''}" data-act="cat" data-v="${c.k}"><span class="tile sm" style="background:${c.c}">${svg(c.i)}</span>${c.n}</button>`).join('')}</div></div>
+    <div><span class="lbl">分类</span><div class="chips">${CATS.map((c) => `<button class="chip ${m.cat === c.k ? 'on' : ''}" data-act="cat" data-v="${c.k}"><span class="tile sm" style="background:${c.c}">${svg(c.i)}</span>${c.n}</button>`).join('')}</div>
+      <div class="chips subchips">${catOf(m.cat).s.map((x) => `<button class="chip sub ${m.sub === x.k ? 'on' : ''}" data-act="sub" data-v="${x.k}"><span class="tile sm" style="background:${catOf(m.cat).c}">${svg(x.i ?? catOf(m.cat).i)}</span>${x.n}</button>`).join('')}</div></div>
     <div><span class="lbl">付款人</span><div class="chips">${t.members.map((p) => `<button class="chip ${m.payer === p.id ? 'on' : ''}" data-act="payer" data-v="${p.id}">${avatar(t, p.id)}${h(p.name)}</button>`).join('')}</div></div>
     <div><div class="between" style="margin-bottom:6px"><span class="lbl" style="margin:0">分摊方式</span>
       <div class="seg mini"><button class="${m.mode === 'eq' ? 'on' : ''}" data-act="mode" data-v="eq">均分</button><button class="${m.mode === 'amt' ? 'on' : ''}" data-act="mode" data-v="amt">按金额</button></div></div>
@@ -360,15 +447,15 @@ function openExp(x) {
   const t = trip();
   if (x?.kind === 'pay') { S.m = { type: 'pay', id: x.id, amount: (x.cents / 100).toFixed(2), payer: x.payer, to: x.to, date: x.date }; return; }
   S.m = x
-    ? { type: 'exp', id: x.id, amount: (x.cents / 100).toFixed(2), title: x.title, cat: x.cat, payer: x.payer, date: x.date, mode: x.mode,
+    ? { type: 'exp', id: x.id, amount: (x.cents / 100).toFixed(2), title: x.title, cat: x.cat, sub: x.sub ?? null, manualCat: true, payer: x.payer, date: x.date, mode: x.mode,
       parts: x.mode === 'eq' ? [...x.parts] : t.members.map((p) => p.id),
       amt: x.mode === 'amt' ? Object.fromEntries(Object.entries(x.split).map(([k, v]) => [k, (v / 100).toFixed(2)])) : {} }
-    : { type: 'exp', amount: '', title: '', cat: 'food', payer: t.lastPayer ?? t.members[0]?.id, date: today(), mode: 'eq', parts: t.members.map((p) => p.id), amt: {} };
+    : { type: 'exp', amount: '', title: '', cat: 'food', sub: null, payer: t.lastPayer ?? t.members[0]?.id, date: today(), mode: 'eq', parts: t.members.map((p) => p.id), amt: {} };
 }
 function saveExp() {
   const t = trip(), m = S.m;
   let cents = toCents(m.amount);
-  const x = { id: m.id ?? uid(), kind: 'exp', title: m.title.trim(), cat: m.cat, payer: m.payer, date: m.date || today(), mode: m.mode };
+  const x = { id: m.id ?? uid(), kind: 'exp', title: m.title.trim(), cat: m.cat, ...(m.sub ? { sub: m.sub } : {}), payer: m.payer, date: m.date || today(), mode: m.mode };
   if (m.mode === 'eq') {
     if (!m.parts.length) return err('请至少选择一位分摊成员。');
     x.parts = t.members.map((p) => p.id).filter((id) => m.parts.includes(id));
@@ -396,9 +483,9 @@ app.addEventListener('click', async (e) => {
   if (a === 'bg') { if (e.target === el) { S.m = null; render(); } return; }
   switch (a) {
     case 'close': S.m = null; break;
-    case 'home': S.tid = null; S.tab = 'bills'; history.replaceState(null, '', location.pathname); break;
+    case 'home': S.tid = null; S.tab = 'bills'; S.sel = null; history.replaceState(null, '', location.pathname); break;
     case 'open': S.tid = el.dataset.id; S.tab = 'bills'; scrollTo(0, 0); break;
-    case 'tab': S.tab = v; break;
+    case 'tab': S.tab = v; S.sel = null; break;
     case 'new-trip': S.m = { type: 'trip', name: '', cur: S.trips[0]?.cur ?? 'CNY', planet: PLANETS_NINE[Math.floor(Math.random() * 9)].key, members: [{ id: uid(), name: shortName() || '我', uid: C.session?.user }], newm: '' }; break;
     case 'edit-trip': S.m = { type: 'trip', id: t.id, name: t.name, cur: t.cur, planet: t.planet, members: t.members.map((p) => ({ ...p })), newm: '' }; break;
     case 'planet': m.planet = v; break;
@@ -422,7 +509,20 @@ app.addEventListener('click', async (e) => {
     }
     case 'add': if (!t.members.length) return; openExp(); break;
     case 'edit': openExp(t.items.find((x) => x.id === el.dataset.id)); break;
-    case 'cat': m.cat = v; break;
+    case 'detail': S.m = { type: 'detail', id: el.dataset.id }; break;
+    case 'del-one': S.m = { type: 'del', ids: [el.dataset.id] }; break;
+    case 'copy-one': copyExp(t, t.items.find((x) => x.id === el.dataset.id)); break;
+    case 'del-go': {
+      const ids = new Set(m.ids);
+      t.items = t.items.filter((x) => !ids.has(x.id));
+      for (const id of ids) touch(t, id);
+      S.m = null; S.sel = null; toast(`已删除 ${ids.size} 笔账单`); break;
+    }
+    case 'sel-exit': S.sel = null; break;
+    case 'sel-all': S.sel = t.items.every((x) => S.sel.has(x.id)) ? new Set() : new Set(t.items.map((x) => x.id)); break;
+    case 'sel-del': if (!S.sel.size) return; S.m = { type: 'del', ids: [...S.sel] }; break;
+    case 'cat': if (m.cat !== v) m.sub = null; m.cat = v; m.manualCat = true; break;
+    case 'sub': m.sub = m.sub === v ? null : v; m.manualCat = true; break;
     case 'payer': m.payer = v; break;
     case 'to': m.to = v; break;
     case 'mode': m.mode = v; break;
@@ -535,6 +635,10 @@ app.addEventListener('input', (e) => {
   else if (f === 'mname') m.members[+e.target.dataset.i].name = e.target.value;
   else m[f] = e.target.value;
   if (m.type === 'exp' && (f === 'amount' || f === 'amt')) document.getElementById('hint').innerHTML = hint(m);
+  if (m.type === 'exp' && f === 'title' && !m.manualCat) {
+    const g = guessCat(m.title);
+    if (g && (g.cat !== m.cat || g.sub !== m.sub)) { Object.assign(m, g); const pos = e.target.selectionStart; render(); const inp = app.querySelector('[data-f="title"]'); inp?.focus(); inp?.setSelectionRange(pos, pos); }
+  }
   if (m.type === 'share' && f === 'nick' && m.base) app.querySelector('.invite-text').value = inviteText(trip(), m);
   err('');
 });
@@ -617,6 +721,95 @@ async function fromHash() {
   } catch (e) { toast(e.message); }
   render();
 }
+const SW = { row: null, x0: 0, y0: 0, dx: 0, mode: '', armed: false, lp: 0, swallow: 0, strip: null };
+const rowAt = (el) => { const r = el?.closest?.('.row.tx'); return r && !r.closest('.modal') ? r : null; };
+const swOff = (d) => { const a = Math.abs(d); return Math.sign(d) * (a <= 64 ? a : 64 + (a - 64) * 0.32); };
+function selToggle(id) { if (!S.sel) S.sel = new Set(); if (S.sel.has(id)) S.sel.delete(id); else S.sel.add(id); render(); }
+function swPaint(row, d) {
+  const x = swOff(d), left = d < 0, armed = Math.abs(d) >= row.offsetWidth * 0.55;
+  row.style.transition = 'none'; row.style.transform = `translateX(${x}px)`;
+  let s = SW.strip;
+  if (!s || s.parentElement !== row) { s = SW.strip = document.createElement('div'); s.innerHTML = '<span></span>'; row.appendChild(s); row.closest('.card')?.classList.add('sw-clip'); }
+  s.className = `swstrip ${left ? 'del' : 'copy'}${armed ? ' armed' : ''}`;
+  s.style.width = Math.abs(x) + 'px';
+  s.querySelector('span').textContent = armed ? (left ? '松手删除' : '松手复制') : '继续拉';
+  SW.armed = armed;
+}
+function swRelease(row) {
+  row.style.transition = 'transform .45s cubic-bezier(.34, 1.56, .64, 1)'; row.style.transform = '';
+  const strip = SW.strip; SW.strip = null;
+  if (strip) { strip.style.transition = 'width .45s cubic-bezier(.34, 1.56, .64, 1), opacity .3s'; strip.style.width = '0px'; strip.style.opacity = '0'; }
+  setTimeout(() => { strip?.remove(); row.closest('.card')?.classList.remove('sw-clip'); }, 460);
+}
+app.addEventListener('touchstart', (ev) => {
+  if (ev.touches.length !== 1 || S.m) { SW.row = null; return; }
+  const row = rowAt(ev.target); SW.row = row;
+  if (!row) return;
+  const p = ev.touches[0]; Object.assign(SW, { x0: p.clientX, y0: p.clientY, dx: 0, mode: '', armed: false });
+  clearTimeout(SW.lp);
+  SW.lp = setTimeout(() => {
+    if (SW.row !== row || SW.mode) return;
+    SW.mode = 'lp'; SW.swallow = Date.now() + 900;
+    try { navigator.vibrate?.(12); } catch (e) {}
+    selToggle(row.dataset.id);
+  }, 500);
+}, { passive: true });
+app.addEventListener('touchmove', (ev) => {
+  const row = SW.row;
+  if (!row || SW.mode === 'v' || SW.mode === 'lp') return;
+  const p = ev.touches[0], dx = p.clientX - SW.x0, dy = p.clientY - SW.y0;
+  if (!SW.mode) {
+    if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+    clearTimeout(SW.lp);
+    SW.mode = !S.sel && Math.abs(dx) >= 14 && Math.abs(dx) > Math.abs(dy) * 1.6 ? 'h' : Math.abs(dy) >= 10 ? 'v' : '';
+    if (SW.mode !== 'h') return;
+    SW.x0 = p.clientX - Math.sign(dx) * 2;
+  }
+  ev.preventDefault();
+  SW.dx = p.clientX - SW.x0; swPaint(row, SW.dx);
+}, { passive: false });
+function swEnd() {
+  clearTimeout(SW.lp);
+  const row = SW.row, mode = SW.mode, armed = SW.armed, d = SW.dx;
+  SW.row = null; SW.mode = ''; SW.armed = false;
+  if (!row || mode !== 'h') return;
+  SW.swallow = Date.now() + 450;
+  swRelease(row);
+  if (!armed) return;
+  const t = trip(), x = t?.items.find((y) => y.id === row.dataset.id);
+  if (!x) return;
+  if (d < 0) S.m = { type: 'del', ids: [x.id] };
+  else if (x.kind === 'pay') return toast('还款记录不支持复制。');
+  else copyExp(t, x);
+  render();
+}
+app.addEventListener('touchend', swEnd);
+app.addEventListener('touchcancel', swEnd);
+app.addEventListener('contextmenu', (ev) => {
+  const row = rowAt(ev.target);
+  if (!row) return;
+  ev.preventDefault();
+  if (SW.mode === 'lp' || SW.row) return;
+  if (matchMedia('(hover: hover) and (pointer: fine)').matches) selToggle(row.dataset.id);
+});
+{
+  let tm = 0, px = 0, py = 0;
+  app.addEventListener('pointerdown', (ev) => {
+    if (ev.pointerType !== 'mouse' || ev.button !== 0) return;
+    const row = rowAt(ev.target); if (!row) return;
+    px = ev.clientX; py = ev.clientY; clearTimeout(tm);
+    tm = setTimeout(() => { tm = 0; if (!row.isConnected) return; SW.swallow = Date.now() + 1500; selToggle(row.dataset.id); }, 500);
+  });
+  app.addEventListener('pointermove', (ev) => { if (tm && Math.hypot(ev.clientX - px, ev.clientY - py) > 6) { clearTimeout(tm); tm = 0; } });
+  for (const n of ['pointerup', 'pointercancel']) app.addEventListener(n, () => { clearTimeout(tm); tm = 0; });
+}
+app.addEventListener('click', (ev) => {
+  const row = rowAt(ev.target);
+  if (!row) return;
+  if (Date.now() < SW.swallow) { ev.stopPropagation(); ev.preventDefault(); SW.swallow = 0; return; }
+  if (S.sel) { ev.stopPropagation(); ev.preventDefault(); selToggle(row.dataset.id); }
+}, true);
+
 window.addEventListener('hashchange', fromHash);
 (async () => {
   const linked = await adoptLinkSession();
