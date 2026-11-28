@@ -331,3 +331,5 @@ div.hm-li { cursor: default; }
 
 /* 明细列表下面的"显示更早的 N 笔"（一个月账单很多时分批画，见 app.js ledgerView） */
 .hm-more { justify-self: center; margin: 4px auto 8px; font-size: 14px; }
+.hm-trip { text-decoration: none; color: var(--text); }
+.hm-trip .tile { width: 44px; height: 44px; border-radius: 14px; }
