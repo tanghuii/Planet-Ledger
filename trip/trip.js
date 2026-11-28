@@ -87,17 +87,19 @@ function homeView() {
     const range = ds.length ? ` · ${md(ds[0])}${ds[0] !== ds.at(-1) ? '–' + md(ds.at(-1)) : ''}` : '';
     return `<div class="card click trip-item" data-act="open" data-id="${t.id}">
       ${planetSvg(t.planet, { px: 52 })}
-      <div class="main"><div class="title">${h(t.name)}</div><div class="sub">${t.members.length} 人 · ${exps(t).length} 笔${range}</div></div>
+      <div class="main"><div class="title">${h(t.name)}${pendingFor(t).length ? ` <span class="badge">${pendingFor(t).length} 人申请加入</span>` : ''}</div><div class="sub">${t.members.length} 人 · ${exps(t).length} 笔${range}</div></div>
       <div class="num">${money(total(t), t.cur)}</div></div>`;
   }).join('');
   const all = S.trips.reduce((s, t) => s + exps(t).length, 0);
   return `<div class="wrap tr">
     <header class="tr-top"><a class="round ico" href="../" aria-label="行星记账">‹</a><h1>行星旅行记账</h1>
-      ${syncBtn()}<button class="btn primary" data-act="new-trip">＋ 新建</button></header>
+      ${syncBtn()}</header>
     <div class="stack">
       <div class="card cc tr-hero tr-hero-home"><div class="deco"><i></i><i></i><b></b><b></b></div>
         <div class="between"><div><div class="muted small">旅行共同账本</div><div class="big">${S.trips.length} 个账本</div>
           <div class="muted small" style="margin-top:6px">共 ${all} 笔账单</div></div>${planetSvg(PLANET_BRAND, { px: 72, cls: 'planet' })}</div></div>
+      <div class="home-acts"><button class="btn primary" data-act="new-trip">＋ 新建账本</button><button class="btn" data-act="join-num">输入编号加入</button></div>
+      ${myPending()}
       ${list || `<div class="card empty">${planetSvg('earth', { px: 64, mood: 0 })}<p class="muted">暂无旅行账本。新建账本后，可邀请同行成员共同记账。</p>
         <button class="btn primary" data-act="new-trip">新建账本</button></div>`}
       ${appLink()}
@@ -117,6 +119,7 @@ function tripView(t) {
       <div class="tr-hero-sub"><div><div class="muted small">人均</div><b class="num">${money(n ? Math.round(tot / n) : 0, t.cur)}</b></div>
         <div class="avs">${t.members.slice(0, 6).map((m) => avatar(t, m.id)).join('')}</div>
         <div class="right"><div class="muted small">账单</div><b class="num">${exps(t).length} 笔</b></div></div></div>
+    ${pendingFor(t).length ? `<button class="card click req-banner" data-act="reqs"><span class="badge">${pendingFor(t).length}</span><span class="txt">人申请加入此账本，等待你审批</span><span class="go">›</span></button>` : ''}
     <button class="invite" data-act="share"><span class="ic">${svg(INVITE_ICON)}</span>
       <span class="txt"><b>邀请同行的人</b><small>已加入 ${t.members.filter((m) => m.uid).length}/${n} 人 · 发送链接，共同记账</small></span><span class="go">›</span></button>
     <button class="card click to-ledger" data-act="link">${planetSvg(PLANET_BRAND, { px: 30, spin: false })}<span class="txt"><b>同步到行星记账</b><small>将本人分摊的支出记入个人账本</small></span><span class="go">›</span></button>
@@ -175,6 +178,31 @@ function statsView(t) {
 }
 
 const appLink = () => `<a class="card click app-link" href="../">${planetSvg(PLANET_BRAND, { px: 40, spin: false })}<div class="main"><div class="title">行星记账</div><div class="sub">个人日常记账 · 同一账号</div></div><span class="go">›</span></a>`;
+const pendingFor = (t) => (t.cloud?.owner === C.session?.user ? C.reqs.filter((r) => r.trip_id === t.id && r.status === 'pending' && r.user_id !== C.session.user) : []);
+function myPending() {
+  const mine = C.reqs.filter((r) => r.user_id === C.session?.user && r.status === 'pending');
+  if (!mine.length) return '';
+  return `<div class="card"><div class="hd">等待审批</div>${mine.map((r) => `<div class="row">${planetSvg(r.planet || 'earth', { px: 30, spin: false })}<div class="main"><div class="title">${h(r.trip_name)}</div>
+    <div class="sub">已申请加入，等待创建人同意</div></div><button class="btn sm" data-act="req-cancel" data-v="${h(r.trip_id)}">撤回</button></div>`).join('')}</div>`;
+}
+function joinNumForm(m) {
+  return `${head('输入编号加入')}
+    <p class="muted small" style="margin:0">请向账本创建人索取 8 位账本编号。提交申请后，须经创建人同意方可加入。</p>
+    <label class="f">账本编号<input data-f="num" inputmode="numeric" maxlength="8" placeholder="8 位数字" value="${h(m.num ?? '')}"></label>
+    <label class="f">账本内显示名称<input data-f="name" maxlength="12" placeholder="例如：小王" value="${h(m.name ?? '')}"></label>
+    <div><span class="lbl">选择主题星球</span><div class="planet-pick">${PLANETS_NINE.map((q) => `<button class="${m.planet === q.key ? 'on' : ''}" data-act="g-planet" data-v="${q.key}" aria-label="${q.zh}">${planetSvg(q, { px: 34, spin: false })}</button>`).join('')}</div></div>
+    <div class="err" id="err"></div>
+    <div class="acts"><button class="btn" data-act="close">取消</button><button class="btn primary" data-act="join-req">申请加入</button></div>`;
+}
+function reqsForm() {
+  const t = trip(), list = pendingFor(t);
+  return `${head('加入申请')}
+    ${list.length ? list.map((r) => `<div class="row">${planetSvg(r.planet || 'earth', { px: 34, spin: false })}<div class="main"><div class="title">${h(r.name)}</div>
+      <div class="sub">${h(r.who || '未设置昵称')} · ${new Date(r.created_at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</div></div>
+      <button class="btn sm" data-act="req-no" data-v="${h(r.user_id)}">拒绝</button><button class="btn sm primary" data-act="req-ok" data-v="${h(r.user_id)}">同意</button></div>`).join('')
+    : '<p class="muted">暂无待审批的申请。</p>'}
+    <p class="muted small" style="margin:0">同意后，对方以所填名称加入本账本，可查看与记录全部账单。</p>`;
+}
 const INVITE_ICON = '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M19 8v6M16 11h6"/>';
 const CLOUD_ICON = '<path d="M7 18a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.4 1.6A3.8 3.8 0 0 1 17.5 18z"/>';
 const syncBtn = () => `<button class="round ico sync" data-s="${C.state}" data-act="account" title="${h(syncLabel())}" aria-label="账号与同步">${svg(CLOUD_ICON)}<i></i></button>`;
@@ -182,7 +210,7 @@ const syncBtn = () => `<button class="round ico sync" data-s="${C.state}" data-a
 function modalView() {
   const m = S.m;
   if (!m) return '';
-  const forms = { exp: expForm, pay: payForm, trip: tripForm, share: shareForm, account: accountForm, link: linkForm };
+  const forms = { exp: expForm, pay: payForm, trip: tripForm, share: shareForm, account: accountForm, link: linkForm, joinnum: joinNumForm, reqs: reqsForm };
   const inner = forms[m.type](m);
   return `<div class="modal" data-act="bg"><div class="card sheet">${inner}</div></div>`;
 }
@@ -229,6 +257,7 @@ function payForm(m) {
 function tripForm(m) {
   const t = m.id && trip();
   return `${head(m.id ? '账本设置' : '新建账本')}
+    ${t?.cloud?.num ? `<div class="num-line"><span class="muted small">账本编号</span><b class="num">${h(t.cloud.num)}</b></div>` : ''}
     <label class="f">旅行名称<input data-f="name" placeholder="例如：2026 冰岛环岛" value="${h(m.name)}" maxlength="30"></label>
     <div><span class="lbl">星球</span><div class="planet-pick">${PLANETS.map((p) => `<button class="${m.planet === p.key ? 'on' : ''}" data-act="planet" data-v="${p.key}" aria-label="${p.zh}">${planetSvg(p, { px: 34, spin: false })}</button>`).join('')}</div></div>
     <label class="f">币种<select data-f="cur">${CURS.map((c) => `<option ${m.cur === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
@@ -248,6 +277,8 @@ function shareForm(m) {
   const t = trip();
   return `${head('邀请同行的人')}
     <p class="muted small" style="margin:0">将以下邀请发送给同行成员。对方点击链接并注册或登录后即可加入，账单自动同步。</p>
+    ${t.cloud?.num ? `<div class="num-line"><span class="muted small">账本编号</span><b class="num">${h(t.cloud.num)}</b><button class="btn sm" data-act="copy-num">复制编号</button></div>
+    <p class="muted small" style="margin:-6px 0 0">也可将编号告知对方，在「输入编号加入」中提交申请，经你同意后加入。</p>` : ''}
     <label class="f">邀请人名称<input data-f="nick" maxlength="20" placeholder="对方看到的名称" value="${h(m.nick)}"></label>
     <textarea class="invite-text" readonly rows="4">${h(m.base ? inviteText(t, m) : '正在生成邀请链接…')}</textarea>
     <div class="acts">${navigator.share || window.PlanetApp ? `<button class="btn" data-act="sys-share" ${m.base ? '' : 'disabled'}>发送</button>` : ''}<button class="btn primary" data-act="copy" ${m.base ? '' : 'disabled'}>复制邀请</button></div>`;
@@ -256,24 +287,42 @@ function accountForm() {
   const n = S.trips.filter((t) => t.cloud).length;
   return `${head('账号与同步')}
     <div class="row">${planetSvg(PLANET_BRAND, { px: 44 })}<div class="main"><div class="title">${h(myName())}</div>
-      <div class="sub">${isUserAcct() ? '用户名登录' : '邮箱登录'} · 与行星记账共用 · 云端 ${n} 个账本</div></div></div>
+      <div class="sub">${(C.session.email ?? '').startsWith('+') ? '手机号登录' : '邮箱登录'} · 与行星记账共用 · 云端 ${n} 个账本</div></div></div>
     <div class="mrow"><input data-f="nick" maxlength="20" placeholder="昵称（与行星记账同步）" value="${h(S.m.nick ?? shortName())}"><button class="btn" data-act="save-nick">保存昵称</button></div>
     <div class="sync-line" data-s="${C.state}"><i></i>${h(syncLabel())}${C.last ? `<span class="muted"> · ${new Date(C.last).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</span>` : ''}</div>
     <div class="acts"><button class="btn danger" data-act="sign-out">退出登录</button><button class="btn primary" data-act="sync-now">立即同步</button></div>`;
 }
+const CCS = [['+86', '中国大陆'], ['+852', '中国香港'], ['+853', '中国澳门'], ['+886', '中国台湾'], ['+31', '荷兰'], ['+49', '德国'], ['+33', '法国'], ['+44', '英国'], ['+39', '意大利'], ['+34', '西班牙'], ['+1', '美国/加拿大'], ['+81', '日本'], ['+82', '韩国'], ['+65', '新加坡'], ['+61', '澳大利亚']];
+const newGate = () => ({ via: 'email', mode: ls.get('trip.seen', false) ? 'login' : 'signup', email: '', pass: '', pass2: '', cc: '+86', phone: '', code: '' });
+const phoneOf = (g) => g.cc + String(g.phone ?? '').replace(/\D/g, '').replace(/^0+/, '');
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
 function gateView() {
-  const g = S.g ??= { mode: ls.get('trip.seen', false) ? 'login' : 'signup', user: '', pass: '', pass2: '' }, inv = g.invite, p = inv?.info, logged = !!C.session;
+  const g = S.g ??= newGate(), inv = g.invite, p = inv?.info, logged = !!C.session;
   const names = p?.members ?? [];
   const joinFields = inv ? `
       <label class="f">账本内显示名称<input data-f="name" placeholder="例如：小王" maxlength="12" value="${h(g.name ?? '')}"></label>
       ${names.length ? `<div><span class="lbl">已有成员（点击认领）</span><div class="chips">${names.map((n) => `<button class="chip plain ${g.name === n ? 'on' : ''}" data-act="g-name" data-v="${h(n)}">${h(n)}</button>`).join('')}</div></div>` : ''}
       <div><span class="lbl">选择主题星球</span><div class="planet-pick">${PLANETS_NINE.map((q) => `<button class="${g.planet === q.key ? 'on' : ''}" data-act="g-planet" data-v="${q.key}" aria-label="${q.zh}">${planetSvg(q, { px: 34, spin: false })}</button>`).join('')}</div></div>` : '';
-  const authFields = logged ? `<p class="muted small" style="margin:0">已登录：${h(myName())}</p>` : `
+  const authFields = logged ? `<p class="muted small" style="margin:0">已登录：${h(myName())}</p>` : g.sent ? `
+      <div class="gate-sent">${planetSvg(PLANET_BRAND, { px: 44, spin: false })}<b>账户激活邮件已发送</b>
+        <p class="muted small">请前往 ${h(g.sent)} 点击邮件中的链接完成激活，激活后返回此页登录。</p></div>
+      <label class="f">密码<input type="password" data-f="pass" autocomplete="current-password" value="${h(g.pass)}"></label>
+      <div class="acts"><button class="btn link plain" data-act="g-unsent" style="margin-right:auto">更换邮箱</button><button class="btn" data-act="g-resend">重新发送</button></div>` : `
+      ${C.phone ? `<div class="seg"><button class="${g.via !== 'phone' ? 'on' : ''}" data-act="g-via" data-v="email">邮箱</button><button class="${g.via === 'phone' ? 'on' : ''}" data-act="g-via" data-v="phone">手机号</button></div>` : ''}
+      ${g.via === 'phone' ? `
+      <div class="phone-row"><select data-f="cc">${CCS.map(([c, n]) => `<option value="${c}" ${g.cc === c ? 'selected' : ''}>${n} ${c}</option>`).join('')}</select>
+        <input data-f="phone" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="手机号" value="${h(g.phone ?? '')}"></div>
+      <div class="phone-row"><input data-f="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="短信验证码" value="${h(g.code ?? '')}">
+        <button class="btn" data-act="g-otp">${g.codeSent ? '重新获取' : '获取验证码'}</button></div>
+      <p class="muted small" style="margin:0">未注册的手机号验证后自动注册。</p>` : `
       <div class="seg"><button class="${g.mode === 'signup' ? 'on' : ''}" data-act="g-mode" data-v="signup">注册</button><button class="${g.mode === 'login' ? 'on' : ''}" data-act="g-mode" data-v="login">登录</button></div>
-      <label class="f">${g.mode === 'signup' ? '用户名' : '用户名或邮箱'}<input data-f="user" autocomplete="username" autocapitalize="off" maxlength="60" value="${h(g.user)}"></label>
-      <label class="f">密码<input type="password" data-f="pass" autocomplete="${g.mode === 'signup' ? 'new-password' : 'current-password'}" value="${h(g.pass)}"></label>
-      ${g.mode === 'signup' ? `<label class="f">确认密码<input type="password" data-f="pass2" autocomplete="new-password" value="${h(g.pass2)}"></label>` : ''}`;
-  const go = inv ? (logged ? '加入账本' : g.mode === 'signup' ? '注册并加入' : '登录并加入') : g.mode === 'signup' ? '注册' : '登录';
+      <label class="f">邮箱<input data-f="email" type="email" inputmode="email" autocomplete="username" autocapitalize="off" maxlength="80" value="${h(g.email ?? '')}"></label>
+      <label class="f">密码${g.mode === 'signup' ? '（至少 6 位）' : ''}<input type="password" data-f="pass" autocomplete="${g.mode === 'signup' ? 'new-password' : 'current-password'}" value="${h(g.pass)}"></label>
+      ${g.mode === 'signup' ? `<label class="f">确认密码<input type="password" data-f="pass2" autocomplete="new-password" value="${h(g.pass2)}"></label>` : '<a class="btn link plain" href="../" style="justify-self:end">忘记密码</a>'}`}`;
+  const go = g.sent && !logged ? (inv ? '已激活，登录并加入' : '已激活，登录')
+    : g.via === 'phone' && !logged ? (inv ? '验证并加入' : '验证并登录')
+    : inv ? (logged ? '加入账本' : g.mode === 'signup' ? '注册并加入' : '登录并加入') : g.mode === 'signup' ? '注册' : '登录';
   return `<div class="wrap tr gate">
     <div class="gate-brand">${planetSvg(PLANET_BRAND, { px: 80 })}<h1>行星旅行记账</h1><p class="muted">多人共同记账，旅行结束一键结算</p></div>
     ${inv ? `<div class="card cc gate-inv" style="--cc:${(planetByKey(p?.planet) ?? PLANET_BRAND).shade}">${p ? `${planetSvg(p.planet, { px: 56 })}<div class="main">
@@ -281,7 +330,7 @@ function gateView() {
     <div class="card stack gate-form">${joinFields}${authFields}
       <div class="err" id="err"></div>
       <button class="btn primary gate-go" data-act="g-go">${go}</button></div>
-    ${logged ? '' : '<p class="muted small" style="text-align:center">注册仅需用户名和密码，无需邮箱。行星记账账号可直接登录。</p>'}
+    ${logged ? '' : '<p class="muted small" style="text-align:center">与行星记账使用同一账号，已注册可直接登录。</p>'}
     ${inv ? '' : appLink()}
   </div>`;
 }
@@ -428,7 +477,44 @@ app.addEventListener('click', async (e) => {
     case 'link': return openLink(t);
     case 'link-me': m.mid = v; break;
     case 'link-go': return runLink(t, el);
+    case 'join-num': S.m = { type: 'joinnum', num: '', name: shortName(), planet: PLANETS_NINE[Math.floor(Math.random() * 9)].key }; break;
+    case 'join-req': {
+      const n = (m.num ?? '').trim(), name = (m.name ?? '').trim();
+      if (!/^\d{8}$/.test(n)) return err('请填写 8 位账本编号。');
+      if (!name) return err('请填写账本内显示名称。');
+      el.disabled = true;
+      try {
+        const r = await requestJoin(n, name, m.planet);
+        S.m = null;
+        if (r.member) { await sync(); S.tid = r.id; toast(`你已是「${r.name}」的成员。`); }
+        else { await pullRequests(); toast(`已向「${r.name}」的创建人提交申请。`); }
+      } catch (x) { el.disabled = false; return err(x.message); }
+      break;
+    }
+    case 'req-cancel':
+      try { await api('DELETE', `/rest/v1/trip_requests?trip_id=eq.${enc(v)}&user_id=eq.${enc(C.session.user)}`, null, { prefer: 'return=minimal' }); C.reqs = C.reqs.filter((r) => !(r.trip_id === v && r.user_id === C.session.user)); toast('申请已撤回。'); } catch (x) { return toast(x.message); }
+      break;
+    case 'reqs': S.m = { type: 'reqs' }; break;
+    case 'req-ok': case 'req-no': {
+      const r = pendingFor(t).find((x) => x.user_id === v);
+      if (!r) return;
+      el.disabled = true;
+      try { await decideRequest(r, a === 'req-ok'); toast(a === 'req-ok' ? `已同意「${r.name}」加入。` : '已拒绝该申请。'); } catch (x) { el.disabled = false; return toast(x.message); }
+      if (!pendingFor(t).length) S.m = null;
+      break;
+    }
+    case 'copy-num': try { await navigator.clipboard.writeText(t.cloud.num); toast('编号已复制'); } catch (_) {} return;
     case 'g-mode': m.mode = v; break;
+    case 'g-via': m.via = v; break;
+    case 'g-unsent': m.sent = null; break;
+    case 'g-resend': try { await resendSignup(m.sent); toast('已重新发送。'); } catch (x) { err(x.message); } return;
+    case 'g-otp': {
+      if (String(m.phone ?? '').replace(/\D/g, '').length < 6) return err('请填写正确的手机号。');
+      if (m.otpAt && Date.now() - m.otpAt < 60000) return err(`请 ${Math.ceil((60000 - (Date.now() - m.otpAt)) / 1000)} 秒后再获取。`);
+      el.disabled = true;
+      try { await sendOtp(phoneOf(m)); m.codeSent = true; m.otpAt = Date.now(); toast('验证码已发送。'); } catch (x) { el.disabled = false; return err(x.message); }
+      break;
+    }
     case 'g-name': m.name = v; break;
     case 'g-planet': m.planet = v; break;
     case 'g-go': return gateGo(el);
@@ -461,29 +547,46 @@ async function gateGo(el) {
   if (inv) {
     if (!inv.info) return err('正在读取邀请信息，请稍候。');
     if (!name) return err('请填写账本内显示名称。');
-    if (!g.planet) return err('选择主题星球');
+    if (!g.planet) return err('请选择主题星球。');
   }
   const fresh = !C.session;
-  if (fresh) {
-    const u = g.user.trim(), p = g.pass;
-    if (!u || !p) return err('请填写用户名和密码。');
-    if (g.mode === 'signup' && u.includes('@')) return err('用户名不可包含 @。');
-    if (g.mode === 'signup' && p.length < 6) return err('密码至少 6 位。');
-    if (g.mode === 'signup' && p !== g.pass2) return err('两次输入的密码不一致。');
+  if (fresh && g.sent) { if (!g.pass) return err('请填写密码。'); }
+  else if (fresh && g.via === 'phone') {
+    if (!g.codeSent) return err('请先获取验证码。');
+    if (!/^\d{4,8}$/.test((g.code ?? '').trim())) return err('请填写短信验证码。');
+  } else if (fresh) {
+    if (!EMAIL_RE.test(g.email.trim())) return err('请填写正确的邮箱。');
+    if (g.pass.length < 6) return err('密码至少 6 位。');
+    if (g.mode === 'signup' && g.pass !== g.pass2) return err('两次输入的密码不一致。');
   }
   const label = el.textContent;
   el.disabled = true; el.textContent = '请稍候…';
   try {
-    if (fresh) { if (g.mode === 'signup') await signUp(g.user, g.pass); else await signIn(g.user, g.pass); }
-    if (fresh) await afterLogin();
+    if (fresh) {
+      if (g.sent) await signIn(g.sent, g.pass);
+      else if (g.via === 'phone') await verifyOtp(phoneOf(g), g.code);
+      else if (g.mode === 'signup') {
+        if (inv) ls.set('trip.pendingInvite', { code: inv.code, name, planet: g.planet });
+        if (await signUp(g.email, g.pass) === 'sent') { g.sent = g.email.trim(); render(); return; }
+      } else await signIn(g.email, g.pass);
+      if (inv) ls.set('trip.pendingInvite', null);
+      await afterLogin();
+    }
     if (inv) { const id = await joinCode(inv.code); claimMember(id, name, g.planet); S.tid = id; S.tab = 'bills'; if (!C.nick) setNick(name).catch(() => {}); }
   } catch (x) {
     el.disabled = false; el.textContent = label;
-    if (C.session && fresh) { S.g = { ...g, user: '', pass: '', pass2: '' }; render(); }
+    if (C.session && fresh) { S.g = { ...g, pass: '', pass2: '', code: '' }; render(); }
     return err(x.message);
   }
   S.g = null; render();
   toast(inv ? `已加入「${trip()?.name ?? ''}」` : `已登录：${myName()}`);
+}
+async function resumeInvite() {
+  const pi = ls.get('trip.pendingInvite', null);
+  if (!pi || !C.session) return;
+  ls.set('trip.pendingInvite', null);
+  try { const id = await joinCode(pi.code); claimMember(id, pi.name, pi.planet); S.tid = id; S.tab = 'bills'; if (!C.nick) setNick(pi.name).catch(() => {}); toast(`已加入「${trip()?.name ?? ''}」`); }
+  catch (e) { toast(e.message); }
 }
 function claimMember(tid, name, planet) {
   const t = S.trips.find((x) => x.id === tid), me = C.session.user;
@@ -516,9 +619,15 @@ async function fromHash() {
   render();
 }
 window.addEventListener('hashchange', fromHash);
-loadSession();
-if (!C.session && S.trips.length) forget();
-setState(C.session ? 'busy' : 'off');
-render();
-fromHash();
-if (C.session) afterLogin();
+(async () => {
+  const linked = await adoptLinkSession();
+  loadSession();
+  if (!C.session && S.trips.length) forget();
+  setState(C.session ? 'busy' : 'off');
+  if (!C.session) await loadAuthSettings();
+  render();
+  await fromHash();
+  if (C.session) await afterLogin();
+  render();
+  if (linked) toast('邮箱已激活，已登录。');
+})();

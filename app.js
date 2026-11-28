@@ -227,13 +227,8 @@ async function api(method, path, body, { auth = true, prefer } = {}) {
   return json;
 }
 
-/** 行星旅行记账（/trip/）注册的用户名账号：用户名换算成一个内部邮箱（和 supabase/trips.sql 的 trip_signup 同一规则） */
-async function usernameEmail(name) {
-  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(name.trim().toLowerCase()));
-  return 'u' + [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32) + '@users.planet.tanghui.app';
-}
 function saveSession(o) {
-  state.session = { access: o.access_token, refresh: o.refresh_token, expires: Date.now() + (o.expires_in ?? 3600) * 1000, user: o.user.id, email: o.user.email, name: o.user.user_metadata?.username || '' };
+  state.session = { access: o.access_token, refresh: o.refresh_token, expires: Date.now() + (o.expires_in ?? 3600) * 1000, user: o.user.id, email: o.user.email || (o.user.phone ? '+' + String(o.user.phone).replace(/^\+/, '') : '') };
   store.set('hl.session', state.session);
 }
 async function accessToken() {
@@ -934,14 +929,19 @@ MOD.actions.push(async (act, v) => {
   return true;
 });
 
+const PHONE_CCS = [['+86', '中国大陆'], ['+852', '中国香港'], ['+853', '中国澳门'], ['+886', '中国台湾'], ['+31', '荷兰'], ['+49', '德国'], ['+33', '法国'], ['+44', '英国'], ['+39', '意大利'], ['+34', '西班牙'], ['+1', '美国/加拿大'], ['+81', '日本'], ['+82', '韩国'], ['+65', '新加坡'], ['+61', '澳大利亚']];
+const phoneE164 = () => (document.getElementById('l-cc')?.value || '+86') + String(document.getElementById('l-phone')?.value || '').replace(/\D/g, '').replace(/^0+/, '');
 function loginView() {
   const c = state.cfg, mode = state.authMode || 'login', dis = state.loading ? 'disabled' : '';
   const pass = (id, label) => `<label class="f pw">${label}<input id="${id}" type="password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}"><button type="button" class="eye" data-act="pw-eye" data-v="${id}">${tr('显示', 'Show')}</button></label>`;
-  const title = { login: tr('登录', 'Sign in'), register: tr('注册', 'Create account'), forgot: tr('发送重设邮件', 'Send reset link'), reset: tr('保存新密码', 'Save new password'), sent: '' }[mode];
-  const heading = { login: tr('登录', 'Sign in'), register: tr('注册新账号', 'Create an account'), forgot: tr('找回密码', 'Reset password'), reset: tr('设置新密码', 'Set a new password'), sent: tr('查收邮件', 'Check your email') }[mode];
-  const email = mode === 'login'
-    ? `<label class="f">${tr('邮箱或用户名', 'Email or username')}<input id="l-email" type="text" autocomplete="username" autocapitalize="off" value="${h(state.authEmail || '')}"></label>`
-    : `<label class="f">${tr('邮箱', 'Email')}<input id="l-email" type="email" autocomplete="username" inputmode="email" value="${h(state.authEmail || '')}"></label>`;
+  const title = { phone: tr('验证并登录', 'Verify and sign in'), login: tr('登录', 'Sign in'), register: tr('注册', 'Create account'), forgot: tr('发送重设邮件', 'Send reset link'), reset: tr('保存新密码', 'Save new password'), sent: '' }[mode];
+  const heading = { phone: tr('手机号登录', 'Sign in with phone'), login: tr('登录', 'Sign in'), register: tr('注册新账号', 'Create an account'), forgot: tr('找回密码', 'Reset password'), reset: tr('设置新密码', 'Set a new password'), sent: tr('查收邮件', 'Check your email') }[mode];
+  const email = `<label class="f">${tr('邮箱', 'Email')}<input id="l-email" type="email" autocomplete="username" inputmode="email" value="${h(state.authEmail || '')}"></label>`;
+  if (state.phoneOn === undefined) { state.phoneOn = false; cloudFetch('/auth/v1/settings', { headers: { apikey: state.cfg.key } }).then((r) => r.json()).then((j) => { if (j?.external?.phone) { state.phoneOn = true; if (!state.session) render(); } }).catch(() => {}); }
+  const phoneBox = mode === 'phone' ? `<div class="phone-row"><select id="l-cc">${PHONE_CCS.map(([c, n]) => `<option value="${c}" ${(state.authCc || '+86') === c ? 'selected' : ''}>${n} ${c}</option>`).join('')}</select>
+      <input id="l-phone" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="${tr('手机号', 'Phone number')}" value="${h(state.authPhone || '')}"></div>
+    <div class="phone-row"><input id="l-code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="${tr('短信验证码', 'SMS code')}"><button class="btn" data-act="phone-otp" ${dis}>${state.otpAt ? tr('重新获取', 'Resend') : tr('获取验证码', 'Get code')}</button></div>
+    <p class="hint">${tr('未注册的手机号验证后自动注册。', 'New numbers are registered automatically after verification.')}</p>` : '';
   // 邮件已发出：告诉用户发到哪了、接下来点什么，并能重发
   // 注册后的激活：和 App 一样——"账户激活邮件已发送"，点"已激活"用刚输的账号密码直接登录（密码只留在内存里）
   const sentBox = mode === 'sent' ? (state.sentKind === 'recovery'
@@ -960,16 +960,17 @@ function loginView() {
     ${CLOUD.url ? '' : `<label class="f">${tr('Supabase 项目地址', 'Supabase project URL')}<input id="l-url" value="${h(c.url)}" placeholder="https://xxxx.supabase.co" autocomplete="off"></label>
     <label class="f">${tr('公开密钥（anon / publishable）', 'Public key (anon / publishable)')}<input id="l-key" type="password" value="${h(c.key)}" autocomplete="off"></label>`}
     ${sentBox}
-    ${mode === 'reset' || mode === 'sent' ? '' : email}
+    ${phoneBox}
+    ${mode === 'reset' || mode === 'sent' || mode === 'phone' ? '' : email}
     ${mode === 'reset' ? `<p class="hint">${h(state.authEmail || '')}</p>` : ''}
-    ${mode === 'forgot' || mode === 'sent' ? '' : pass('l-pass', mode === 'reset' ? tr('新密码（请输入至少 6 位）', 'New password (6+ characters)') : mode === 'register' ? tr('密码（请输入至少 6 位）', 'Password (6+ characters)') : tr('密码', 'Password'))}
+    ${mode === 'forgot' || mode === 'sent' || mode === 'phone' ? '' : pass('l-pass', mode === 'reset' ? tr('新密码（请输入至少 6 位）', 'New password (6+ characters)') : mode === 'register' ? tr('密码（请输入至少 6 位）', 'Password (6+ characters)') : tr('密码', 'Password'))}
     ${mode === 'register' || mode === 'reset' ? pass('l-pass2', tr('请再输入密码', 'Repeat password')) : ''}
     ${mode === 'forgot' ? `<p class="hint">${tr('请输入注册邮箱，以接收重设密码的链接。', 'Enter your account email and we\'ll send a reset link.')}</p>` : ''}
     ${state.error ? `<p class="err">${h(state.error)}</p>` : ''}
     ${state.unconfirmed && mode === 'login' ? `<button class="btn" data-act="auth-resend" ${dis}>${tr('重发确认邮件', 'Resend confirmation email')}</button>` : ''}
     ${title ? `<button class="btn primary" data-act="auth" ${dis}>${state.loading ? tr('请稍候…', 'Please wait…') : title}</button>` : ''}
     <div class="between" style="justify-content:center">
-      ${mode === 'login' ? `<button class="btn link plain" data-act="mode" data-v="register" ${dis}>${tr('没有账号？注册', 'No account? Sign up')}</button><button class="btn link plain" data-act="mode" data-v="forgot" ${dis}>${tr('忘记密码', 'Forgot password')}</button>`
+      ${mode === 'login' ? `<button class="btn link plain" data-act="mode" data-v="register" ${dis}>${tr('没有账号？注册', 'No account? Sign up')}</button><button class="btn link plain" data-act="mode" data-v="forgot" ${dis}>${tr('忘记密码', 'Forgot password')}</button>${state.phoneOn ? `<button class="btn link plain" data-act="mode" data-v="phone" ${dis}>${tr('手机号登录', 'Use phone')}</button>` : ''}`
         : `<button class="btn link plain" data-act="mode" data-v="login" ${dis}>${tr('返回登录', 'Back to sign in')}</button>`}
     </div>
     ${IS_ANDROID ? `<a class="btn open-app" href="intent://open#Intent;scheme=huiledger;package=app.jizhang;end">${tr('App 中打开', 'Open in app')}</a>` : ''}
@@ -1363,6 +1364,15 @@ app.addEventListener('click', async (ev) => {
   const act = el.dataset.act, v = el.dataset.v;
   if (act === 'close-backdrop' && ev.target !== el) return;
   switch (act) {
+    case 'phone-otp': {
+      state.authCc = document.getElementById('l-cc')?.value; state.authPhone = document.getElementById('l-phone')?.value;
+      if (String(state.authPhone || '').replace(/\D/g, '').length < 6) { state.error = tr('请填写正确的手机号。', 'Enter a valid phone number.'); render(); break; }
+      if (state.otpAt && Date.now() - state.otpAt < 60000) { state.error = tr('请稍后再获取验证码。', 'Please wait before requesting another code.'); render(); break; }
+      state.loading = true; state.error = ''; render();
+      try { await api('POST', '/auth/v1/otp', { phone: phoneE164() }, { auth: false }); state.otpAt = Date.now(); state.notice = tr('验证码已发送。', 'Code sent.'); }
+      catch (e) { state.error = /phone.*(disabled|not enabled)|unsupported/i.test(e.message) ? tr('暂不支持手机号登录。', 'Phone sign-in is not available.') : e.message; }
+      state.loading = false; render(); break;
+    }
     case 'mode': state.authEmail = document.getElementById('l-email')?.value.trim() || state.authEmail; state.authMode = v; state.authPass = null; state.error = ''; state.notice = ''; render(); break;
     case 'lang': setLang(v); break;
     case 'hm-card': store.set('hl.homeCard', Number(v) || 0); render(); break;
@@ -1401,7 +1411,15 @@ app.addEventListener('click', async (ev) => {
       if (mode !== 'reset') state.authEmail = email;
       state.loading = true; state.error = ''; state.notice = ''; state.unconfirmed = false; render();
       try {
-        if (mode !== 'reset' && !(mode === 'login' && email && !email.includes('@')) && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error(tr('请填写正确的邮箱。', 'Please enter a valid email.'));
+        if (mode === 'phone') {
+          const phone = phoneE164(), code = val('l-code').trim();
+          state.authCc = val('l-cc'); state.authPhone = val('l-phone');
+          if (!state.otpAt) throw new Error(tr('请先获取验证码。', 'Get a code first.'));
+          if (!/^\d{4,8}$/.test(code)) throw new Error(tr('请填写短信验证码。', 'Enter the SMS code.'));
+          saveSession(await api('POST', '/auth/v1/verify', { type: 'sms', phone, token: code }, { auth: false }));
+          state.loading = false; state.authMode = 'login'; state.otpAt = 0; await loadAll(); break;
+        }
+        if (mode !== 'reset' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error(tr('请填写正确的邮箱。', 'Please enter a valid email.'));
         if (mode !== 'forgot' && pass.length < 6) throw new Error(tr('密码至少 6 位。', 'Password needs at least 6 characters.'));
         if ((mode === 'register' || mode === 'reset') && pass !== pass2) throw new Error(tr('两次输入的密码不一致。', 'The passwords don\'t match.'));
         if (mode === 'forgot') {
@@ -1419,7 +1437,7 @@ app.addEventListener('click', async (ev) => {
         }
         const o = mode === 'register'
           ? await api('POST', '/auth/v1/signup?redirect_to=' + HERE, { email, password: pass }, { auth: false })
-          : await api('POST', '/auth/v1/token?grant_type=password', { email: email.includes('@') ? email : await usernameEmail(email), password: pass }, { auth: false });
+          : await api('POST', '/auth/v1/token?grant_type=password', { email, password: pass }, { auth: false });
         // 开着邮箱验证时，注册不会直接给登录凭证；已注册过的邮箱 Supabase 也会假装成功（identities 为空）
         if (!o.access_token) {
           state.loading = false;

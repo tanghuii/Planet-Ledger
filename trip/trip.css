@@ -134,3 +134,17 @@
 .to-ledger small { color: var(--muted); font-size: 12px; }
 .to-ledger .go { font-size: 22px; color: var(--muted); }
 .link-sum { font-size: 14px; }
+.home-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.home-acts .btn { padding: 11px; }
+.req-banner { width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px 16px; margin-top: 12px; color: var(--text); font: inherit; text-align: left; }
+.req-banner .txt { flex: 1; }
+.req-banner .badge { font-size: 13px; padding: 2px 9px; margin: 0; }
+.req-banner .go { font-size: 22px; color: var(--muted); }
+.num-line { display: flex; align-items: center; gap: 10px; }
+.num-line .num { font-size: 20px; letter-spacing: .08em; flex: 1; }
+.phone-row { display: flex; gap: 8px; }
+.phone-row select { width: auto; flex: none; }
+.phone-row input { flex: 1; min-width: 0; }
+.gate-sent { display: grid; justify-items: center; text-align: center; gap: 6px; }
+.gate-sent p { margin: 0; }
+.row .btn.sm + .btn.sm { margin-left: -4px; }
