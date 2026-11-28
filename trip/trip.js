@@ -204,7 +204,15 @@ function reqsForm() {
     <p class="muted small" style="margin:0">同意后，对方以所填名称加入本账本，可查看与记录全部账单。</p>`;
 }
 const PLANE = 'M12 2c.8 0 1.3.9 1.3 2v5.2l7.7 4.6v2l-7.7-2.3v4.6l2.2 1.6V21L12 20.1 8.5 21v-1.3l2.2-1.6v-4.6L3 15.8v-2l7.7-4.6V4c0-1.1.5-2 1.3-2z';
-const tripLogo = (px, cls = '') => `<span class="trip-logo ${cls}" style="--s:${px}px">${planetSvg(PLANET_BRAND, { px })}<svg class="tl-trail" viewBox="0 0 100 100" aria-hidden="true"><path d="M6 64 A46 46 0 0 1 74 10"/></svg><svg class="tl-plane" viewBox="0 0 24 24" aria-hidden="true"><path d="${PLANE}"/></svg></span>`;
+const ORBIT = 'M-1.394,0.4 A1.45,0.37 -16 0,0 1.394,-0.4 A1.45,0.37 -16 0,0 -1.394,0.4';
+function orbitPlane(front) {
+  const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const plane = `<g transform="rotate(90) scale(.018) translate(-12 -12)"><path d="${PLANE}"/></g>`;
+  if (still) return front ? `<g transform="translate(1.258 -.168) rotate(-40)">${plane}</g>` : '';
+  return `<g opacity="${front ? 1 : 0}"><animate attributeName="opacity" values="${front ? '1;0' : '0;1'}" keyTimes="0;.5" calcMode="discrete" dur="7s" repeatCount="indefinite"/>
+    <g><animateMotion path="${ORBIT}" dur="7s" rotate="auto" repeatCount="indefinite"/>${plane}</g></g>`;
+}
+const tripLogo = (px, cls = '') => `<span class="trip-logo ${cls}" style="--s:${px}px"><svg class="tl-orbit back" viewBox="-1.06 -1.06 2.12 2.12" aria-hidden="true">${orbitPlane(false)}</svg>${planetSvg(PLANET_BRAND, { px })}<svg class="tl-orbit front" viewBox="-1.06 -1.06 2.12 2.12" aria-hidden="true">${orbitPlane(true)}</svg></span>`;
 const INVITE_ICON = '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M19 8v6M16 11h6"/>';
 const CLOUD_ICON = '<path d="M7 18a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.4 1.6A3.8 3.8 0 0 1 17.5 18z"/>';
 const syncBtn = () => `<button class="round ico sync" data-s="${C.state}" data-act="account" title="${h(syncLabel())}" aria-label="账号与同步">${svg(CLOUD_ICON)}<i></i></button>`;
