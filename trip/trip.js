@@ -46,7 +46,7 @@ const CATS = [
   ] },
 ];
 const PAY = { c: '#9AA3C7', i: '<path d="M4 9h14l-3-3M20 15H6l3 3"/>' };
-const CURS = ['CNY', 'EUR', 'USD', 'JPY', 'GBP', 'HKD', 'TWD', 'THB', 'KRW', 'SGD', 'AUD', 'CHF'];
+const CURS = ['EUR', 'USD', 'GBP', 'CHF', 'CNY', 'JPY', 'HKD', 'TWD', 'KRW', 'SGD', 'THB', 'AUD', 'CAD', 'NZD', 'SEK', 'NOK', 'DKK', 'ISK', 'PLN', 'CZK', 'HUF', 'RON', 'BGN', 'TRY', 'MXN', 'BRL', 'ZAR', 'INR', 'IDR', 'MYR', 'PHP', 'ILS'];
 const AV = ['#6c5ce7', '#ff6f9f', '#2b9dff', '#22b07d', '#f09a1a', '#a06bff', '#ff6b5b', '#14a8a0'];
 const WK = '日一二三四五六';
 
@@ -80,10 +80,12 @@ function money(c, cur, sign) {
   return sign && c > 0 ? '+' + s : c < 0 ? '-' + s : s;
 }
 const sym = (cur) => (new Intl.NumberFormat('zh-CN', { style: 'currency', currency: cur }).formatToParts(0).find((p) => p.type === 'currency')?.value ?? cur);
+const initial = (name) => ([...String(name ?? '').trim()][0] ?? '?').toUpperCase();
+const memberPlanet = (m, i) => m?.planet || PLANETS_NINE[Math.max(i, 0) % 9].key;
+const planetAv = (planet, name, cls = '') => `<span class="av pl ${cls}">${planetSvg(planet, { px: 30, spin: false, face: false })}<b>${h(initial(name))}</b></span>`;
 function avatar(t, id, cls = '') {
-  const i = t.members.findIndex((m) => m.id === id), m = t.members[i];
-  if (m?.planet) return `<span class="av pl ${cls}">${planetSvg(m.planet, { px: 30, spin: false })}</span>`;
-  return `<span class="av ${cls}" style="--c:${AV[Math.max(i, 0) % AV.length]}">${h([...mname(t, id)][0] ?? '?')}</span>`;
+  const i = t.members.findIndex((m) => m.id === id);
+  return planetAv(memberPlanet(t.members[i], i), mname(t, id), cls);
 }
 const isMe = (m) => !!m?.uid && m.uid === C.session?.user;
 const meTag = (m) => (isMe(m) ? ' <span class="badge gray">我</span>' : '');
@@ -100,19 +102,52 @@ function shares(x) {
   return Object.fromEntries(x.parts.map((id, i) => [id, each + (i < r ? 1 : 0)]));
 }
 const exps = (t) => t.items.filter((x) => x.kind !== 'pay');
-const total = (t) => exps(t).reduce((s, x) => s + x.cents, 0);
-function ledger(t) {
+const curOf = (t, x) => x.cur || t.cur;
+const foreign = (t, x) => curOf(t, x) !== t.cur;
+const inBase = (t, x) => (foreign(t, x) ? Math.round(x.cents * (x.rateBase === t.cur ? x.rate || 0 : 0)) : x.cents);
+function sharesBase(t, x) {
+  const sh = shares(x);
+  if (!foreign(t, x)) return sh;
+  const B = inBase(t, x), ids = Object.keys(sh), raw = ids.map((id) => (x.cents ? B * sh[id] / x.cents : 0));
+  const out = Object.fromEntries(ids.map((id, i) => [id, Math.floor(raw[i])]));
+  let left = B - Object.values(out).reduce((a, v) => a + v, 0);
+  for (const i of ids.map((_, i) => i).sort((a, b) => (raw[b] - Math.floor(raw[b])) - (raw[a] - Math.floor(raw[a])) || a - b)) { if (left <= 0) break; out[ids[i]]++; left--; }
+  return out;
+}
+const total = (t) => exps(t).reduce((s, x) => s + inBase(t, x), 0);
+const usedCurs = (t) => [...new Set([t.cur, ...t.items.map((x) => curOf(t, x))])];
+const eachMode = (t) => t.settle === 'each' && usedCurs(t).length > 1;
+const needRate = (t) => t.items.filter((x) => foreign(t, x) && !(x.rateBase === t.cur && x.rate > 0));
+function ledger(t, cur) {
   const r = Object.fromEntries(t.members.map((m) => [m.id, { paid: 0, owe: 0, bal: 0 }]));
   const g = (id) => (r[id] ??= { paid: 0, owe: 0, bal: 0 });
   for (const x of t.items) {
-    if (x.kind === 'pay') { g(x.payer).bal += x.cents; g(x.to).bal -= x.cents; continue; }
-    g(x.payer).paid += x.cents; g(x.payer).bal += x.cents;
-    for (const [id, c] of Object.entries(shares(x))) { g(id).owe += c; g(id).bal -= c; }
+    if (cur && curOf(t, x) !== cur) continue;
+    const amt = cur ? x.cents : inBase(t, x);
+    if (x.kind === 'pay') { g(x.payer).bal += amt; g(x.to).bal -= amt; continue; }
+    g(x.payer).paid += amt; g(x.payer).bal += amt;
+    for (const [id, c] of Object.entries(cur ? shares(x) : sharesBase(t, x))) { g(id).owe += c; g(id).bal -= c; }
   }
   return r;
 }
-function plan(t) {
-  const L = ledger(t), cr = [], db = [];
+async function ensureRates(t) {
+  const todo = needRate(t);
+  if (!todo.length || S.rating) return;
+  S.rating = true;
+  let changed = false;
+  for (const x of todo) {
+    try { const r = await rateOn(curOf(t, x), t.cur, x.date); if (r) { x.rate = r; x.rateBase = t.cur; touch(t, x.id); changed = true; } } catch (e) {}
+  }
+  S.rating = false;
+  if (changed && !S.m) render();
+}
+async function rateOn(from, to, iso) {
+  if (from === to) return 1;
+  const r = await ratesOn(iso > today() ? today() : iso);
+  return r[from] && r[to] ? +(r[to] / r[from]).toPrecision(8) : 0;
+}
+function plan(t, cur) {
+  const L = ledger(t, cur), cr = [], db = [];
   for (const m of t.members) { const v = L[m.id].bal; if (v > 0) cr.push([m.id, v]); else if (v < 0) db.push([m.id, -v]); }
   cr.sort((a, b) => b[1] - a[1]); db.sort((a, b) => b[1] - a[1]);
   const out = [];
@@ -132,7 +167,7 @@ function homeView() {
     const range = ds.length ? ` · ${md(ds[0])}${ds[0] !== ds.at(-1) ? '–' + md(ds.at(-1)) : ''}` : '';
     return `<div class="card click trip-item" data-act="open" data-id="${t.id}">
       ${planetSvg(t.planet, { px: 52 })}
-      <div class="main"><div class="title">${h(t.name)}${pendingFor(t).length ? ` <span class="badge">${pendingFor(t).length} 人申请加入</span>` : ''}</div><div class="sub">${t.members.length} 人 · ${exps(t).length} 笔${range}</div></div>
+      <div class="main"><div class="title">${(t.dest ?? []).slice(0, 3).map(destFlag).join('')}${(t.dest ?? []).length ? ' ' : ''}${h(t.name)}${pendingFor(t).length ? ` <span class="badge">${pendingFor(t).length} 人申请加入</span>` : ''}</div><div class="sub">${t.members.length} 人 · ${exps(t).length} 笔${range}</div></div>
       <div class="num">${money(total(t), t.cur)}</div></div>`;
   }).join('');
   const all = S.trips.reduce((s, t) => s + exps(t).length, 0);
@@ -140,7 +175,7 @@ function homeView() {
     <header class="tr-top"><a class="round ico" href="../" aria-label="行星记账">‹</a><h1>行星旅行记账</h1>
       ${syncBtn()}</header>
     <div class="stack">
-      <div class="card cc tr-hero tr-hero-home"><div class="deco"><i></i><i></i><b></b><b></b></div>
+      <div class="card cc tr-hero tr-hero-home">
         <div class="between"><div><div class="muted small">旅行共同账本</div><div class="big">${S.trips.length} 个账本</div>
           <div class="muted small" style="margin-top:6px">共 ${all} 笔账单</div></div>${tripLogo(72, 'planet')}</div></div>
       <div class="home-acts"><button class="btn primary" data-act="new-trip">＋ 新建账本</button><button class="btn" data-act="join-num">输入编号加入</button></div>
@@ -155,12 +190,14 @@ function tripView(t) {
   const tot = total(t), n = t.members.length, p = planetByKey(t.planet) ?? PLANET_BRAND;
   const tabs = [['bills', '账单'], ['settle', '结算'], ['stats', '统计']];
   const body = S.tab === 'settle' ? settleView(t) : S.tab === 'stats' ? statsView(t) : billsView(t);
+  if (needRate(t).length) setTimeout(() => ensureRates(t), 0);
+  const others = usedCurs(t).filter((c) => c !== t.cur);
   return `<div class="wrap tr">
-    <header class="tr-top"><button class="round ico" data-act="home" aria-label="返回">‹</button><h1>${h(t.name)}</h1>
+    <header class="tr-top"><button class="round ico" data-act="home" aria-label="返回">‹</button><div class="tr-title"><h1>${h(t.name)}</h1>${t.cloud?.num ? `<button class="tr-num" data-act="copy-num">账本编号 <b class="num">${h(t.cloud.num)}</b> · 复制</button>` : ''}</div>
       ${syncBtn()}
       <button class="round ico" data-act="edit-trip" aria-label="设置">${svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 14H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>')}</button></header>
-    <div class="card cc tr-hero" style="--cc:${p.shade}"><div class="deco"><i></i><i></i><b></b><b></b></div>
-      <div class="between" style="align-items:flex-start"><div><div class="muted small">总花费</div><div class="big">${money(tot, t.cur)}</div></div>${planetSvg(p, { px: 64, cls: 'planet' })}</div>
+    <div class="card cc tr-hero" style="--cc:${p.shade}">
+      <div class="between" style="align-items:flex-start"><div>${(t.dest ?? []).length ? `<div class="tr-dest">${t.dest.map((c) => `<span>${destFlag(c)} ${h(destName(c))}</span>`).join('')}</div>` : ''}<div class="muted small">总花费${others.length ? ` · 含 ${others.join('、')}，已折算` : ''}</div><div class="big">${money(tot, t.cur)}</div></div>${planetSvg(p, { px: 64, cls: 'planet' })}</div>
       <div class="tr-hero-sub"><div><div class="muted small">人均</div><b class="num">${money(n ? Math.round(tot / n) : 0, t.cur)}</b></div>
         <div class="avs">${t.members.slice(0, 4).map((m) => avatar(t, m.id)).join('')}${t.members.length > 4 ? `<span class="av more">+${t.members.length - 4}</span>` : ''}</div>
         <div class="right"><div class="muted small">账单</div><b class="num">${exps(t).length} 笔</b></div></div></div>
@@ -177,18 +214,18 @@ function billsView(t) {
   if (!t.items.length) return `<div class="card empty">${planetSvg(t.planet, { px: 60, mood: 0 })}<p class="muted">暂无账单。点击右下角 ＋ 记一笔。</p></div>`;
   const days = new Map();
   for (const x of [...t.items].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts)) (days.get(x.date) ?? days.set(x.date, []).get(x.date)).push(x);
-  return [...days].map(([d, xs]) => `<div class="card"><div class="dayhead"><span>${dayLabel(d)}</span><span class="num">${money(xs.filter((x) => x.kind !== 'pay').reduce((s, x) => s + x.cents, 0), t.cur)}</span></div>
+  return [...days].map(([d, xs]) => `<div class="card"><div class="dayhead"><span>${dayLabel(d)}</span><span class="num">${money(xs.filter((x) => x.kind !== 'pay').reduce((s, x) => s + inBase(t, x), 0), t.cur)}</span></div>
     ${xs.map((x) => billRow(t, x)).join('')}</div>`).join('');
 }
 function billRow(t, x) {
   const ck = S.sel ? `<span class="ck ${S.sel.has(x.id) ? 'on' : ''}"></span>` : '';
   if (x.kind === 'pay') return `<div class="row click tx ${S.sel?.has(x.id) ? 'picked' : ''}" data-act="detail" data-id="${x.id}">${ck}<div class="tile" style="background:${PAY.c}">${svg(PAY.i)}</div>
-    <div class="main"><div class="title">${h(mname(t, x.payer))} → ${h(mname(t, x.to))}</div><div class="sub">还款</div></div><div class="num muted">${money(x.cents, t.cur)}</div></div>`;
+    <div class="main"><div class="title">${h(mname(t, x.payer))} → ${h(mname(t, x.to))}</div><div class="sub">还款</div></div><div class="num muted">${money(x.cents, curOf(t, x))}</div></div>`;
   const c = catOf(x.cat), k = Object.values(shares(x)).filter((v) => v > 0).length, sub = subOf(x);
   const who = k === t.members.length ? '全员' : `${k} 人`;
   return `<div class="row click tx ${S.sel?.has(x.id) ? 'picked' : ''}" data-act="detail" data-id="${x.id}">${ck}<div class="tile" style="background:${c.c}">${svg(iconOf(x))}</div>
     <div class="main"><div class="title">${h(x.title || labelOf(x))}${x.title && sub ? ` <span class="badge gray">${h(sub.n)}</span>` : ''}</div><div class="sub">${avatar(t, x.payer, 'sm')}${h(mname(t, x.payer))} 付 · ${who}${x.mode === 'amt' ? '按金额分' : '均分'}</div></div>
-    <div class="amt"><span class="num">${money(x.cents, t.cur)}</span>${x.mode !== 'amt' && k > 1 ? `<span class="small muted">每人 ${money(Math.round(x.cents / k), t.cur)}</span>` : ''}</div></div>`;
+    <div class="amt"><span class="num">${money(x.cents, curOf(t, x))}</span>${foreign(t, x) ? `<span class="small muted">≈ ${inBase(t, x) ? money(inBase(t, x), t.cur) : '汇率获取中'}</span>` : x.mode !== 'amt' && k > 1 ? `<span class="small muted">每人 ${money(Math.round(x.cents / k), t.cur)}</span>` : ''}</div></div>`;
 }
 
 function copiedForm(m) {
@@ -203,7 +240,7 @@ function copiedForm(m) {
     <div class="acts copied-acts"><button class="btn" data-act="close">知道了</button>${can ? '<button class="btn primary" data-act="sys-share">去分享</button>' : '<button class="btn primary" data-act="back-share">返回邀请</button>'}</div>`;
 }
 function selBar(t) {
-  const xs = t.items.filter((x) => S.sel.has(x.id)), sum = xs.filter((x) => x.kind !== 'pay').reduce((s, x) => s + x.cents, 0);
+  const xs = t.items.filter((x) => S.sel.has(x.id)), sum = xs.filter((x) => x.kind !== 'pay').reduce((s, x) => s + inBase(t, x), 0);
   const all = t.items.length > 0 && t.items.every((x) => S.sel.has(x.id));
   return `<div class="selbar card"><button class="x" data-act="sel-exit" aria-label="退出多选">✕</button>
     <div class="main"><b>已选 ${xs.length} 笔</b><div class="small muted">支出合计 ${money(sum, t.cur)}</div></div>
@@ -214,16 +251,17 @@ function detailForm(m) {
   if (!x) return `${head('账单详情')}<p class="muted">该账单已被删除。</p>`;
   const kv = (k, v) => `<div class="kv"><span class="muted">${k}</span><span>${v}</span></div>`;
   if (x.kind === 'pay') return `${head('还款详情')}
-    <div class="dt-hero"><div class="tile" style="background:${PAY.c}">${svg(PAY.i)}</div><div class="big num">${money(x.cents, t.cur)}</div></div>
+    <div class="dt-hero"><div class="tile" style="background:${PAY.c}">${svg(PAY.i)}</div><div class="big num">${money(x.cents, curOf(t, x))}</div></div>
     ${kv('还款人', `${avatar(t, x.payer, 'sm')} ${h(mname(t, x.payer))}`)}${kv('收款人', `${avatar(t, x.to, 'sm')} ${h(mname(t, x.to))}`)}${kv('日期', dayLabel(x.date))}
     <div class="acts"><button class="btn danger" data-act="del-one" data-id="${x.id}">删除</button><button class="btn primary" data-act="edit" data-id="${x.id}">编辑</button></div>`;
   const c = catOf(x.cat), sub = subOf(x), sh = shares(x), mine = t.members.find(isMe);
-  const rows = t.members.filter((p) => sh[p.id] > 0).map((p) => `<div class="share-row ${isMe(p) ? 'me' : ''}">${avatar(t, p.id, 'sm')}<span class="nm">${h(p.name)}${meTag(p)}</span><b class="num">${money(sh[p.id], t.cur)}</b></div>`).join('');
+  const rows = t.members.filter((p) => sh[p.id] > 0).map((p) => `<div class="share-row ${isMe(p) ? 'me' : ''}">${avatar(t, p.id, 'sm')}<span class="nm">${h(p.name)}${meTag(p)}</span><b class="num">${money(sh[p.id], curOf(t, x))}</b></div>`).join('');
   return `${head('账单详情')}
-    <div class="dt-hero"><div class="tile" style="background:${c.c}">${svg(iconOf(x))}</div><div><div class="dt-title">${h(x.title || labelOf(x))}</div><div class="big num">${money(x.cents, t.cur)}</div></div></div>
+    <div class="dt-hero"><div class="tile" style="background:${c.c}">${svg(iconOf(x))}</div><div><div class="dt-title">${h(x.title || labelOf(x))}</div><div class="big num">${money(x.cents, curOf(t, x))}</div></div></div>
+    ${foreign(t, x) ? kv('折合', x.rate ? `${money(inBase(t, x), t.cur)}<span class="muted small">（1 ${curOf(t, x)} = ${x.rate} ${t.cur}）</span>` : '汇率获取中') : ''}
     ${kv('分类', h(c.n + (sub ? ' · ' + sub.n : '')))}${kv('日期', dayLabel(x.date))}${kv('付款人', `${avatar(t, x.payer, 'sm')} ${h(mname(t, x.payer))}`)}
     ${kv('分摊方式', x.mode === 'amt' ? '按金额' : `均分 · ${Object.keys(sh).length} 人`)}
-    ${mine && sh[mine.id] ? kv('本人分摊', `<b class="num">${money(sh[mine.id], t.cur)}</b>`) : ''}
+    ${mine && sh[mine.id] ? kv('本人分摊', `<b class="num">${money(sh[mine.id], curOf(t, x))}</b>`) : ''}
     <div><span class="lbl">每人分摊</span><div class="share-list">${rows}</div></div>
     <div class="acts"><button class="btn danger" data-act="del-one" data-id="${x.id}">删除</button><button class="btn" data-act="copy-one" data-id="${x.id}">复制</button><button class="btn primary" data-act="edit" data-id="${x.id}">编辑</button></div>`;
 }
@@ -240,28 +278,36 @@ function copyExp(t, x) {
   delete S.m.id;
 }
 
-function settleView(t) {
-  const L = ledger(t), max = Math.max(1, ...t.members.map((m) => Math.abs(L[m.id].bal))), P = plan(t);
+function settleSection(t, cur) {
+  const c = cur ?? t.cur, L = ledger(t, cur), max = Math.max(1, ...t.members.map((m) => Math.abs(L[m.id].bal))), P = plan(t, cur);
   const bals = t.members.map((m) => {
     const r = L[m.id], v = r.bal, cls = v > 0 ? 'in' : v < 0 ? 'out' : 'muted';
     return `<div class="bal"><div class="between"><div class="row" style="padding:0">${avatar(t, m.id)}<div><div class="title">${h(m.name)}${meTag(m)}</div>
-      <div class="sub">已付 ${money(r.paid, t.cur)} · 应摊 ${money(r.owe, t.cur)}</div></div></div>
-      <div class="right"><div class="num ${cls}">${money(v, t.cur, true)}</div><div class="small muted">${v > 0 ? '应收' : v < 0 ? '应付' : '已平'}</div></div></div>
+      <div class="sub">已付 ${money(r.paid, c)} · 应摊 ${money(r.owe, c)}</div></div></div>
+      <div class="right"><div class="num ${cls}">${money(v, c, true)}</div><div class="small muted">${v > 0 ? '应收' : v < 0 ? '应付' : '已平'}</div></div></div>
       <div class="bar"><i style="width:${Math.abs(v) / max * 100}%;background:var(--${v >= 0 ? 'income' : 'expense'})"></i></div></div>`;
   }).join('');
   const xs = P.length ? P.map((x, i) => `<div class="xfer"><div class="names">${avatar(t, x.from, 'sm')}<span>${h(mname(t, x.from))}</span><span class="arr">→</span>${avatar(t, x.to, 'sm')}<span>${h(mname(t, x.to))}</span></div>
-      <b class="num">${money(x.cents, t.cur)}</b><button class="btn sm" data-act="settle" data-v="${i}">已还</button></div>`).join('')
+      <b class="num">${money(x.cents, c)}</b><button class="btn sm" data-act="settle" data-v="${i}" ${cur ? `data-c="${cur}"` : ''}>已还</button></div>`).join('')
     : `<div class="empty" style="padding:12px">${planetSvg(t.planet, { px: 52 })}<p class="muted">${t.items.length ? '账已结清' : '记账后，将在此显示成员之间的应收应付。'}</p></div>`;
-  return `<div class="card"><div class="hd"><span>建议转账</span>${P.length ? `<span class="small muted">共 ${P.length} 笔转账即可结清</span>` : ''}</div>${xs}
-    ${P.length ? '<div class="acts" style="margin-top:10px"><button class="btn" data-act="settle-copy">复制结算单</button><button class="btn primary" data-act="settle-all">一键结清</button></div>' : ''}</div>
-    <div class="card"><div class="hd">每人收支</div>${bals}</div>`;
+  const tag = cur ? ` <span class="badge gray">${cur}</span>` : '';
+  return { P, html: `<div class="card"><div class="hd"><span>建议转账${tag}</span>${P.length ? `<span class="small muted">共 ${P.length} 笔</span>` : ''}</div>${xs}</div>
+    <div class="card"><div class="hd"><span>每人收支${tag}</span></div>${bals}</div>` };
+}
+function settleView(t) {
+  const each = eachMode(t), parts = each ? usedCurs(t).map((c) => settleSection(t, c)) : [settleSection(t)];
+  const n = parts.reduce((a, p) => a + p.P.length, 0), multi = usedCurs(t).length > 1;
+  const head1 = multi ? `<div class="card mode-card"><div class="between"><span class="small muted">${each ? '分币种结算：各币种分别结清' : `按主币种 ${t.cur} 结算：外币按当日汇率折算`}</span>
+    <button class="btn sm" data-act="settle-mode">${each ? '改为按主币种' : '改为分币种'}</button></div></div>` : '';
+  const acts = n ? `<div class="card acts-card"><div class="acts"><button class="btn" data-act="settle-copy">复制结算单</button><button class="btn primary" data-act="settle-all">一键结清（${n} 笔）</button></div></div>` : '';
+  return head1 + parts.map((p) => p.html).join('') + acts;
 }
 
 function statsView(t) {
   const tot = total(t);
   if (!tot) return `<div class="card empty">${planetSvg(t.planet, { px: 60, mood: 0 })}<p class="muted">暂无支出</p></div>`;
-  const byCat = CATS.map((c) => [c, exps(t).filter((x) => catOf(x.cat) === c).reduce((s, x) => s + x.cents, 0)]).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
-  const subs = (c) => { const m = new Map(); for (const x of exps(t).filter((y) => catOf(y.cat) === c)) { const sb = subOf(x); const key = sb?.k ?? ''; m.set(key, [sb, (m.get(key)?.[1] ?? 0) + x.cents]); } return [...m.values()].sort((a, b) => b[1] - a[1]); };
+  const byCat = CATS.map((c) => [c, exps(t).filter((x) => catOf(x.cat) === c).reduce((s, x) => s + inBase(t, x), 0)]).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
+  const subs = (c) => { const m = new Map(); for (const x of exps(t).filter((y) => catOf(y.cat) === c)) { const sb = subOf(x); const key = sb?.k ?? ''; m.set(key, [sb, (m.get(key)?.[1] ?? 0) + inBase(t, x)]); } return [...m.values()].sort((a, b) => b[1] - a[1]); };
   const L = ledger(t), byMem = t.members.map((m) => [m, L[m.id].owe]).sort((a, b) => b[1] - a[1]), mx = Math.max(1, ...byMem.map(([, v]) => v));
   const days = new Set(exps(t).map((x) => x.date)).size;
   return `<div class="card"><div class="hd"><span>按分类</span><span class="small muted">${days} 天 · 日均 ${money(Math.round(tot / days), t.cur)}</span></div>
@@ -330,31 +376,121 @@ function expForm(m) {
         <button class="chip plain" data-act="part-all">${m.parts.length === t.members.length ? '清空' : '全选'}</button></div>`
     : `<div class="split-rows">${t.members.map((p) => `<div class="sr">${avatar(t, p.id)}<span class="nm">${h(p.name)}</span><input data-f="amt" data-i="${p.id}" inputmode="decimal" placeholder="0.00" value="${h(m.amt[p.id] ?? '')}"></div>`).join('')}</div>`;
   return `${head(m.id ? '编辑账单' : '记一笔')}
-    <div class="amt-in"><span>${h(sym(t.cur))}</span><input data-f="amount" inputmode="decimal" placeholder="0.00" value="${h(m.amount)}" ${m.id ? '' : 'autofocus'}></div>
+    <div class="amt-in"><button class="cur-btn" data-act="cur-open" aria-label="选择币种">${h(sym(m.cur))}<small>${m.cur}▾</small></button><input data-f="amount" inputmode="decimal" placeholder="0.00" value="${h(m.amount)}" ${m.id ? '' : 'autofocus'}></div>
+    ${m.curOpen ? `<div class="chips cur-chips">${[...usedCurs(t), ...CURS.filter((c) => !usedCurs(t).includes(c))].map((c) => `<button class="chip plain ${m.cur === c ? 'on' : ''}" data-act="cur" data-v="${c}">${c} ${h(sym(c) !== c ? sym(c) : '')}</button>`).join('')}</div>` : ''}
+    ${m.cur !== t.cur ? `<div class="rate-row"><span>1 ${m.cur} =</span><input data-f="rate" inputmode="decimal" placeholder="汇率" value="${h(m.rate ?? '')}"><span>${t.cur}</span><span class="muted small" id="rate-hint">${rateHint(m)}</span></div>` : ''}
     <input data-f="title" placeholder="备注（可空）" value="${h(m.title)}" maxlength="40">
-    <div><span class="lbl">分类</span><div class="chips">${CATS.map((c) => `<button class="chip ${m.cat === c.k ? 'on' : ''}" data-act="cat" data-v="${c.k}"><span class="tile sm" style="background:${c.c}">${svg(c.i)}</span>${c.n}</button>`).join('')}</div>
-      <div class="chips subchips">${catOf(m.cat).s.map((x) => `<button class="chip sub ${m.sub === x.k ? 'on' : ''}" data-act="sub" data-v="${x.k}"><span class="tile sm" style="background:${catOf(m.cat).c}">${svg(x.i ?? catOf(m.cat).i)}</span>${x.n}</button>`).join('')}</div></div>
+    <div><span class="lbl">分类<span class="muted small">（点击分类展开细分）</span></span>${catGrid(m)}</div>
     <div><span class="lbl">付款人</span><div class="chips">${t.members.map((p) => `<button class="chip ${m.payer === p.id ? 'on' : ''}" data-act="payer" data-v="${p.id}">${avatar(t, p.id)}${h(p.name)}</button>`).join('')}</div></div>
     <div><div class="between" style="margin-bottom:6px"><span class="lbl" style="margin:0">分摊方式</span>
       <div class="seg mini"><button class="${m.mode === 'eq' ? 'on' : ''}" data-act="mode" data-v="eq">均分</button><button class="${m.mode === 'amt' ? 'on' : ''}" data-act="mode" data-v="amt">按金额</button></div></div>
       ${split}<div class="small" id="hint" style="margin-top:6px">${hint(m)}</div></div>
     <label class="f">日期<input type="date" data-f="date" value="${h(m.date)}"></label>
+    ${ownBox(t, m)}
     <div class="err" id="err"></div>
     <div class="acts">${m.id ? '<button class="btn danger" data-act="del">删除</button>' : ''}<button class="btn" data-act="close">取消</button><button class="btn primary" data-act="save-exp">保存</button></div>`;
 }
+function arcSpots(n, xmin, xmax, room) {
+  const GAP = 60, DEG = Math.PI / 180;
+  const ring = (R) => {
+    // 这一圈上能放的最长的一段角度（0° 朝右，90° 朝外），一度一度地扫
+    let best = null, from = null;
+    for (let t = -12; t <= 193; t++) {
+      const x = R * Math.cos(t * DEG), y = R * Math.sin(t * DEG), ok = t <= 192 && x >= xmin && x <= xmax && y >= -14 && y <= room;
+      if (ok && from == null) from = t;
+      if (!ok && from != null) { if (!best || t - 1 - from > best[1] - best[0]) best = [from, t - 1]; from = null; }
+    }
+    const step = 2 * Math.asin(Math.min(1, GAP / 2 / R)) / DEG;
+    return { R, a: best?.[0] ?? 90, b: best?.[1] ?? 90, step, cap: best ? Math.floor((best[1] - best[0]) / step + 0.001) + 1 : 0 };
+  };
+  let rings = [];
+  for (let R = 78; R <= 150 && !rings.length; R += 6) { const r = ring(R); if (r.cap >= n) rings = [{ ...r, n }]; }
+  if (!rings.length) {
+    // 两圈：里圈从 78 起，放不下就两圈一起往外挪，直到放得下
+    for (let R = 78; R <= 420 && !rings.length; R += 12) {
+      const a = ring(R), b = ring(R + 66);
+      if (a.cap + b.cap >= n && b.cap) rings = [{ ...a, n: 0 }, { ...b, n: 0 }];
+    }
+    if (!rings.length) return null;
+    // 按各圈放得下的数目摊开（6 个、里圈放得下 4 个外圈 6 个 → 里 3 外 3），零头给里圈（离手指近）
+    let left = n, caps = rings[0].cap + rings[1].cap;
+    for (const r of rings) { r.n = Math.min(r.cap, left, Math.ceil(left * r.cap / caps)); left -= r.n; caps -= r.cap; }
+    rings = rings.filter((r) => r.n);
+  }
+  const spots = [];
+  // 居中排；地方宽裕就比最小间距松一点。分成几圈时各圈张开的角度尽量一样大（外圈跟着里圈张开），看上去才是同心的扇面
+  const ext = Math.max(...rings.map((r) => Math.min((r.n - 1) * r.step * 1.22, r.b - r.a)));
+  for (const r of rings) {
+    const gap = r.n > 1 ? Math.min(Math.max(r.step * 1.22, ext / (r.n - 1)), (r.b - r.a) / (r.n - 1)) : 0, start = (r.a + r.b) / 2 - (r.n - 1) * gap / 2;
+    // 从左到右：角度从大到小
+    for (let k = r.n - 1; k >= 0; k--) { const t = (start + k * gap) * DEG; spots.push([Math.round(r.R * Math.cos(t)), Math.round(r.R * Math.sin(t))]); }
+  }
+  return Object.assign(spots, { rings: rings.length });
+}
+function catGrid(m) {
+  const cells = CATS.map((c) => {
+    const on = m.cat === c.k, sb = on && m.sub ? c.s.find((x) => x.k === m.sub) : null;
+    return `<button class="ed-cat ${on ? 'on' : ''}${sb ? ' sub' : ''}" data-act="cat" data-v="${c.k}"><span class="tile" style="background:${c.c}">${svg(sb?.i ?? c.i)}</span><span>${h(sb?.n ?? c.n)}</span></button>`;
+  }).join('');
+  return `<div class="ed-box"><div class="ed-cats" style="--cols:${CATS.length}">${cells}${catArc(m)}</div></div>`;
+}
+function catArc(m) {
+  if (!m.arc) return '';
+  const c = catOf(m.arc), col = CATS.indexOf(c), cols = CATS.length;
+  const gridW = app.querySelector('.ed-cats')?.offsetWidth || Math.min(innerWidth, 520) - 54, sheetW = gridW + 54, EDGE = 30;
+  const cx = 27 + (col + 0.5) * gridW / cols;
+  const spots = arcSpots(c.s.length, EDGE - cx, sheetW - EDGE - cx, 230) ?? arcSpots(c.s.length, EDGE - cx, sheetW - EDGE - cx, 9999) ?? [];
+  const bubbles = c.s.slice(0, spots.length).map((x, k) => {
+    const [px, py] = spots[k];
+    return `<button class="ed-arc-b${m.sub === x.k ? ' on' : ''}" data-act="sub" data-v="${x.k}" style="--x:${px}px;--y:${py}px;--d:${k * 28}ms"><span class="tile" style="background:${c.c}">${svg(x.i ?? c.i)}</span><span>${h(x.n)}</span></button>`;
+  }).join('');
+  return `<div class="ed-arc" style="--cx:${((col + 0.5) / cols * 100).toFixed(2)}%;--row:0">
+    <button class="ed-arc-bg" data-act="arc-x" aria-label="收起"></button>
+    <span class="ed-arc-c"><span class="tile" style="background:${c.c}">${svg(c.i)}</span></span>${bubbles}</div>`;
+}
+function ownBox(t, m) {
+  if (!C.session) return '';
+  const me = t.members.find(isMe), o = m.own?.[C.session.user] ?? {}, d = C.ledgerInfo;
+  const acc = d?.accounts.find((a) => a.id === o.acc);
+  const accChip = me && m.payer === me.id ? `<button class="chip lead ${acc ? 'on' : ''}" data-act="own-acc">${acc ? accTile(acc) : tileOf('wallet')}<span>${acc ? h(acc.name) : '支付账户'}</span></button>` : '';
+  return `<div><span class="lbl">本人记账信息<span class="muted small">（同步到行星记账时使用，可不填）</span></span>
+    <div class="chips">${accChip}<button class="chip lead ${o.proj ? 'on' : ''}" data-act="own-proj">${tileOf('target')}<span>${o.proj ? '项目 · ' + h(o.proj) : '项目'}</span></button></div></div>`;
+}
+function setOwn(m, patch) {
+  const me = C.session.user, cur = { ...(m.own?.[me] ?? {}), ...patch };
+  for (const k of Object.keys(cur)) if (cur[k] === '' || cur[k] == null) delete cur[k];
+  m.own = { ...(m.own ?? {}) };
+  if (Object.keys(cur).length) m.own[me] = cur; else delete m.own[me];
+  if (!Object.keys(m.own).length) m.own = undefined;
+}
+function rateHint(m) {
+  const t = trip(), r = parseFloat(String(m.rate ?? '').replace(',', '.')), c = toCents(m.amount);
+  if (!(r > 0)) return m.rateLoading ? '正在获取汇率…' : '请填写汇率';
+  return `${m.rateManual ? '手动汇率' : `${md(m.date || today())}汇率`} · 折合 ${money(Math.round(c * r), t.cur)}`;
+}
+async function fetchRate(m) {
+  const t = trip();
+  if (!t || m.cur === t.cur || m.rateManual) return;
+  m.rateLoading = true;
+  try { const r = await rateOn(m.cur, t.cur, m.date || today()); if (S.m === m && !m.rateManual) m.rate = r ? String(r) : ''; } catch (e) {}
+  m.rateLoading = false;
+  if (S.m !== m) return;
+  const inp = app.querySelector('[data-f="rate"]'); if (inp && document.activeElement !== inp) inp.value = m.rate ?? '';
+  const hn = document.getElementById('rate-hint'); if (hn) hn.textContent = rateHint(m);
+}
 function hint(m) {
-  const t = trip(), c = toCents(m.amount);
-  if (m.mode === 'eq') return m.parts.length ? `<span class="muted">${m.parts.length} 人均分，每人 ${money(c ? Math.round(c / m.parts.length) : 0, t.cur)}</span>` : '<span class="amber">请至少选择一人</span>';
+  const t = trip(), c = toCents(m.amount), cur = m.cur ?? t.cur;
+  if (m.mode === 'eq') return m.parts.length ? `<span class="muted">${m.parts.length} 人均分，每人 ${money(c ? Math.round(c / m.parts.length) : 0, cur)}</span>` : '<span class="amber">请至少选择一人</span>';
   const sum = Object.values(m.amt).reduce((s, v) => s + toCents(v), 0), left = c - sum;
-  if (!c) return `<span class="muted">已分配 ${money(sum, t.cur)}；总金额留空时按合计保存</span>`;
-  return left === 0 ? '<span class="in">✓ 合计与金额一致</span>' : left > 0 ? `<span class="amber">尚有 ${money(left, t.cur)} 未分配</span>` : `<span class="out">超出 ${money(-left, t.cur)}</span>`;
+  if (!c) return `<span class="muted">已分配 ${money(sum, cur)}；总金额留空时按合计保存</span>`;
+  return left === 0 ? '<span class="in">✓ 合计与金额一致</span>' : left > 0 ? `<span class="amber">尚有 ${money(left, cur)} 未分配</span>` : `<span class="out">超出 ${money(-left, cur)}</span>`;
 }
 
 function payForm(m) {
   const t = trip();
   const pick = (f, v) => `<div class="chips">${t.members.map((p) => `<button class="chip ${v === p.id ? 'on' : ''}" data-act="${f}" data-v="${p.id}">${avatar(t, p.id)}${h(p.name)}</button>`).join('')}</div>`;
   return `${head('还款')}
-    <div class="amt-in"><span>${h(sym(t.cur))}</span><input data-f="amount" inputmode="decimal" value="${h(m.amount)}"></div>
+    <div class="amt-in"><span>${h(sym(m.cur ?? t.cur))}</span><input data-f="amount" inputmode="decimal" value="${h(m.amount)}"></div>
     <div><span class="lbl">还款人</span>${pick('payer', m.payer)}</div>
     <div><span class="lbl">收款人</span>${pick('to', m.to)}</div>
     <label class="f">日期<input type="date" data-f="date" value="${h(m.date)}"></label>
@@ -367,10 +503,13 @@ function tripForm(m) {
   return `${head(m.id ? '账本设置' : '新建账本')}
     ${t?.cloud?.num ? `<div class="num-line"><span class="muted small">账本编号</span><b class="num">${h(t.cloud.num)}</b></div>` : ''}
     <label class="f">旅行名称<input data-f="name" placeholder="例如：2026 冰岛环岛" value="${h(m.name)}" maxlength="30"></label>
+    <div><span class="lbl">目的地<span class="muted small">（可多选）</span></span>
+      <div class="chips dest-chips">${[...(m.dest ?? []), ...DESTS.map(([c]) => c).filter((c) => !(m.dest ?? []).includes(c))].map((c) => `<button class="chip plain ${(m.dest ?? []).includes(c) ? 'on' : ''}" data-act="dest" data-v="${c}">${destFlag(c)} ${h(destName(c))}</button>`).join('')}</div></div>
     <div><span class="lbl">星球</span><div class="planet-pick">${PLANETS.map((p) => `<button class="${m.planet === p.key ? 'on' : ''}" data-act="planet" data-v="${p.key}" aria-label="${p.zh}">${planetSvg(p, { px: 34, spin: false })}</button>`).join('')}</div></div>
-    <label class="f">币种<select data-f="cur">${CURS.map((c) => `<option ${m.cur === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+    <label class="f">主币种（统计与结算以此为准，记账时可另选币种）<select data-f="cur" data-touch="1">${CURS.map((c) => `<option ${m.cur === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+    <div><span class="lbl">多币种结算方式</span><div class="seg"><button class="${m.settle !== 'each' ? 'on' : ''}" data-act="tsettle" data-v="base">按主币种折算</button><button class="${m.settle === 'each' ? 'on' : ''}" data-act="tsettle" data-v="each">分币种结算</button></div></div>
     <div><span class="lbl">成员</span><div class="stack" style="gap:8px">
-      ${m.members.map((p, i) => `<div class="mrow"><span class="av" style="--c:${AV[i % AV.length]}">${h([...p.name][0] ?? '?')}</span><input data-f="mname" data-i="${i}" value="${h(p.name)}" maxlength="12">
+      ${m.members.map((p, i) => `<div class="mrow">${planetAv(memberPlanet(p, i), p.name)}<input data-f="mname" data-i="${i}" value="${h(p.name)}" maxlength="12">
         ${t && used(t, p.id) ? '<span class="x" title="已有相关账单，不可删除" style="display:grid;place-items:center;opacity:.35">✕</span>' : `<button class="x" data-act="mdel" data-v="${i}" aria-label="移除">✕</button>`}</div>`).join('')}
       <div class="mrow"><input data-f="newm" placeholder="成员名称，回车添加" value="${h(m.newm)}" maxlength="12"><button class="btn" data-act="madd">添加</button></div></div></div>
     <div class="err" id="err"></div>
@@ -445,6 +584,21 @@ function render() {
   if (mc) mc.scrollTop = sc;
   document.body.style.overflow = S.m ? 'hidden' : '';
 }
+function ask({ title, text = '', ok = '确定', cancel = '取消', danger = false }) {
+  return new Promise((res) => {
+    const box = document.createElement('div');
+    box.className = 'modal ui-confirm';
+    box.innerHTML = `<div class="card grid" role="alertdialog" aria-modal="true"><div class="ui-pl">${plNowPlanet(46, danger ? -1 : 1)}</div>
+      <b style="font-size:17px">${h(title)}</b>${text ? `<div class="muted small ui-text">${h(text)}</div>` : ''}
+      <div class="between">${cancel !== false ? `<button class="btn" data-v="0">${h(cancel)}</button>` : '<span></span>'}<button class="btn ${danger ? 'danger-fill' : 'primary'}" data-v="1">${h(ok)}</button></div></div>`;
+    const close = (v) => { box.remove(); document.removeEventListener('keydown', key, true); res(v); };
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(false); } };
+    box.addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if (b) close(b.dataset.v === '1'); else if (e.target === box && cancel !== false) close(false); });
+    document.addEventListener('keydown', key, true);
+    document.body.appendChild(box);
+    box.querySelector('button[data-v="1"]').focus();
+  });
+}
 function toast(s) {
   document.querySelector('.toast')?.remove();
   const el = Object.assign(document.createElement('div'), { className: 'toast', textContent: s });
@@ -456,12 +610,14 @@ const touch = (t, iid) => { t.updated = Date.now(); save(); if (iid) markItem(t,
 
 function openExp(x) {
   const t = trip();
-  if (x?.kind === 'pay') { S.m = { type: 'pay', id: x.id, amount: (x.cents / 100).toFixed(2), payer: x.payer, to: x.to, date: x.date }; return; }
+  if (x?.kind === 'pay') { S.m = { type: 'pay', id: x.id, amount: (x.cents / 100).toFixed(2), payer: x.payer, to: x.to, date: x.date, cur: curOf(t, x) }; return; }
   S.m = x
-    ? { type: 'exp', id: x.id, amount: (x.cents / 100).toFixed(2), title: x.title, cat: x.cat, sub: x.sub ?? null, manualCat: true, payer: x.payer, date: x.date, mode: x.mode,
+    ? { type: 'exp', id: x.id, amount: (x.cents / 100).toFixed(2), title: x.title, cat: x.cat, sub: x.sub ?? null, manualCat: true, cur: curOf(t, x), rate: x.rateBase === t.cur && x.rate ? String(x.rate) : '', rateManual: !!x.rateManual, own: x.own, payer: x.payer, date: x.date, mode: x.mode,
       parts: x.mode === 'eq' ? [...x.parts] : t.members.map((p) => p.id),
       amt: x.mode === 'amt' ? Object.fromEntries(Object.entries(x.split).map(([k, v]) => [k, (v / 100).toFixed(2)])) : {} }
-    : { type: 'exp', amount: '', title: '', cat: 'food', sub: null, payer: t.lastPayer ?? t.members[0]?.id, date: today(), mode: 'eq', parts: t.members.map((p) => p.id), amt: {} };
+    : { type: 'exp', amount: '', title: '', cat: 'food', sub: null, cur: usedCurs(t).includes(t.lastCur) ? t.lastCur : t.cur, rate: '', payer: t.members.find(isMe)?.id ?? t.members[0]?.id, date: today(), mode: 'eq', parts: t.members.map((p) => p.id), amt: {} };
+  if (S.m.cur !== t.cur && !S.m.rate) fetchRate(S.m);
+  if (C.session && !C.ledgerInfo) ledgerInfo().then(() => { if (S.m?.type === 'exp') render(); }).catch(() => {});
 }
 function saveExp() {
   const t = trip(), m = S.m;
@@ -479,6 +635,13 @@ function saveExp() {
   }
   if (!cents) return err('请填写金额。');
   if (!m.payer) return err('请选择付款人。');
+  if (m.cur && m.cur !== t.cur) {
+    const r = parseFloat(String(m.rate ?? '').replace(',', '.'));
+    if (!(r > 0)) return err(m.rateLoading ? '正在获取汇率，请稍候。' : '请填写汇率。');
+    Object.assign(x, { cur: m.cur, rate: r, rateBase: t.cur, ...(m.rateManual ? { rateManual: true } : {}) });
+  }
+  if (m.own) x.own = m.own;
+  t.lastCur = m.cur;
   x.cents = cents;
   const i = t.items.findIndex((o) => o.id === x.id);
   x.ts = t.items[i]?.ts ?? Date.now();
@@ -497,8 +660,8 @@ app.addEventListener('click', async (e) => {
     case 'home': S.tid = null; S.tab = 'bills'; S.sel = null; history.replaceState(null, '', location.pathname); break;
     case 'open': S.tid = el.dataset.id; S.tab = 'bills'; scrollTo(0, 0); break;
     case 'tab': S.tab = v; S.sel = null; break;
-    case 'new-trip': S.m = { type: 'trip', name: '', cur: S.trips[0]?.cur ?? 'CNY', planet: PLANETS_NINE[Math.floor(Math.random() * 9)].key, members: [{ id: uid(), name: shortName() || '我', uid: C.session?.user }], newm: '' }; break;
-    case 'edit-trip': S.m = { type: 'trip', id: t.id, name: t.name, cur: t.cur, planet: t.planet, members: t.members.map((p) => ({ ...p })), newm: '' }; break;
+    case 'new-trip': S.m = { type: 'trip', name: '', cur: S.trips[0]?.cur ?? 'EUR', settle: 'base', dest: [], planet: PLANETS_NINE[Math.floor(Math.random() * 9)].key, members: [{ id: uid(), name: shortName() || '我', uid: C.session?.user }], newm: '' }; break;
+    case 'edit-trip': S.m = { type: 'trip', id: t.id, name: t.name, cur: t.cur, settle: t.settle ?? 'base', dest: [...(t.dest ?? [])], planet: t.planet, members: t.members.map((p) => ({ ...p })), newm: '' }; break;
     case 'planet': m.planet = v; break;
     case 'madd': if (!m.newm.trim()) return; m.members.push({ id: uid(), name: m.newm.trim() }); m.newm = ''; render(); app.querySelector('[data-f="newm"]')?.focus(); return;
     case 'mdel': m.members.splice(+v, 1); break;
@@ -508,13 +671,14 @@ app.addEventListener('click', async (e) => {
       if (!name) return err('请填写账本名称。');
       if (!members.length) return err('请至少添加一位成员。');
       if (new Set(members.map((p) => p.name)).size < members.length) return err('成员名称不可重复。');
-      if (m.id) Object.assign(t, { name, cur: m.cur, planet: m.planet, members });
-      else { const n = { id: newId(), name, cur: m.cur, planet: m.planet, members, items: [], created: Date.now() }; S.trips.push(n); S.tid = n.id; }
+      if (m.id) Object.assign(t, { name, cur: m.cur, settle: m.settle, dest: m.dest ?? [], planet: m.planet, members });
+      else { const n = { id: newId(), name, cur: m.cur, settle: m.settle, dest: m.dest ?? [], planet: m.planet, members, items: [], created: Date.now() }; S.trips.push(n); S.tid = n.id; }
       touch(trip()); S.m = null; break;
     }
     case 'del-trip': {
       const leave = t.cloud && t.cloud.owner !== C.session?.user;
-      if (!confirm(leave ? `退出「${t.name}」？退出后须由其他成员重新邀请方可加入。` : `删除「${t.name}」及其中 ${t.items.length} 笔账单？${t.cloud ? '所有成员的账本将一并删除，' : ''}删除后无法恢复。`)) return;
+      if (!await ask(leave ? { title: `退出「${t.name}」？`, text: '退出后须由其他成员重新邀请方可加入。', ok: '退出账本', danger: true }
+        : { title: `删除「${t.name}」？`, text: `其中 ${t.items.length} 笔账单将一并删除${t.cloud ? '，所有成员的账本同步删除' : ''}，删除后无法恢复。`, ok: '删除账本', danger: true })) return;
       try { await removeRemote(t); } catch (e) { return err(e.message); }
       drop(t); save(); persist(); S.m = null; break;
     }
@@ -532,8 +696,34 @@ app.addEventListener('click', async (e) => {
     case 'sel-exit': S.sel = null; break;
     case 'sel-all': S.sel = t.items.every((x) => S.sel.has(x.id)) ? new Set() : new Set(t.items.map((x) => x.id)); break;
     case 'sel-del': if (!S.sel.size) return; S.m = { type: 'del', ids: [...S.sel] }; break;
-    case 'cat': if (m.cat !== v) m.sub = null; m.cat = v; m.manualCat = true; break;
-    case 'sub': m.sub = m.sub === v ? null : v; m.manualCat = true; break;
+    case 'cur-open': m.curOpen = !m.curOpen; break;
+    case 'tsettle': m.settle = v; break;
+    case 'dest': {
+      const d = m.dest ?? [];
+      m.dest = d.includes(v) ? d.filter((x) => x !== v) : [...d, v];
+      const cur = DESTS.find(([c]) => c === m.dest[0])?.[2];
+      if (!m.id && !m.curTouched && cur && CURS.includes(cur)) m.cur = cur;
+      break;
+    }
+    case 'cur': m.cur = v; m.curOpen = false; m.rateManual = false; m.rate = ''; fetchRate(m); break;
+    case 'cat': if (m.cat !== v) { m.sub = null; m.cat = v; m.arc = v; } else m.arc = m.arc ? null : v; m.manualCat = true; break;
+    case 'sub': m.sub = m.sub === v ? null : v; m.arc = null; m.manualCat = true; break;
+    case 'arc-x': m.arc = null; break;
+    case 'own-acc': case 'own-proj': {
+      let d;
+      try { d = await ledgerInfo(); } catch (x) { return toast(x.message); }
+      const o = m.own?.[C.session.user] ?? {};
+      if (a === 'own-acc') {
+        const v = await pick({ title: '支付账户', grid: true, cur: o.acc, items: d.accounts.map((x) => ({ v: x.id, label: h(x.name) + (x.currency ? ` <small class="muted">${h(x.currency)}</small>` : ''), lead: accTile(x) })) });
+        if (v === undefined || S.m !== m) return;
+        setOwn(m, { acc: v === '' ? null : Number(v) });
+      } else {
+        const v = await pick({ title: '项目', cur: o.proj, allowNew: true, items: d.projects.map((n) => ({ v: n, label: h(n) })) });
+        if (v === undefined || S.m !== m) return;
+        if (v?.added) { setOwn(m, { proj: v.added }); addProject(v.added).catch(() => {}); } else setOwn(m, { proj: v || null });
+      }
+      break;
+    }
     case 'payer': m.payer = v; break;
     case 'to': m.to = v; break;
     case 'mode': m.mode = v; break;
@@ -547,23 +737,25 @@ app.addEventListener('click', async (e) => {
       Object.assign(t.items.find((x) => x.id === m.id), { cents: c, payer: m.payer, to: m.to, date: m.date || today() });
       touch(t, m.id); S.m = null; break;
     }
-    case 'del': if (!confirm('删除这笔账单？')) return; t.items = t.items.filter((x) => x.id !== m.id); touch(t, m.id); S.m = null; break;
+    case 'del': if (!await ask({ title: '删除这笔账单？', text: '所有成员的账本将同步删除。', ok: '删除', danger: true })) return; t.items = t.items.filter((x) => x.id !== m.id); touch(t, m.id); S.m = null; break;
     case 'settle': {
-      const x = plan(t)[+v];
+      const c = el.dataset.c || undefined, x = plan(t, c)[+v];
       const pid = uid();
-      t.items.push({ id: pid, kind: 'pay', payer: x.from, to: x.to, cents: x.cents, date: today(), ts: Date.now() });
-      touch(t, pid); toast(`已记录：${mname(t, x.from)} 还款给 ${mname(t, x.to)} ${money(x.cents, t.cur)}`); break;
+      t.items.push({ id: pid, kind: 'pay', payer: x.from, to: x.to, cents: x.cents, date: today(), ts: Date.now(), ...(c && c !== t.cur ? { cur: c } : {}) });
+      touch(t, pid); toast(`已记录：${mname(t, x.from)} 还款给 ${mname(t, x.to)} ${money(x.cents, c ?? t.cur)}`); break;
     }
+    case 'settle-mode': t.settle = eachMode(t) ? 'base' : 'each'; touch(t); break;
     case 'settle-all': {
-      const P = plan(t);
-      if (!confirm(`将按建议记录 ${P.length} 笔还款，记录后全部成员结清。`)) return;
-      for (const x of P) { const pid = uid(); t.items.push({ id: pid, kind: 'pay', payer: x.from, to: x.to, cents: x.cents, date: today(), ts: Date.now() }); touch(t, pid); }
-      toast(`已结清，共记录 ${P.length} 笔还款`); break;
+      const plans = eachMode(t) ? usedCurs(t).map((c) => [c, plan(t, c)]) : [[undefined, plan(t)]], n = plans.reduce((a, [, P]) => a + P.length, 0);
+      if (!await ask({ title: '一键结清', text: `将按建议记录 ${n} 笔还款，记录后全部成员结清。`, ok: '记录还款' })) return;
+      for (const [c, P] of plans) for (const x of P) { const pid = uid(); t.items.push({ id: pid, kind: 'pay', payer: x.from, to: x.to, cents: x.cents, date: today(), ts: Date.now(), ...(c && c !== t.cur ? { cur: c } : {}) }); touch(t, pid); }
+      toast(`已结清，共记录 ${n} 笔还款`); break;
     }
     case 'settle-copy': {
-      const tot = total(t), lines = plan(t).map((x) => `${mname(t, x.from)} → ${mname(t, x.to)}  ${money(x.cents, t.cur)}`);
-      const text = `【${t.name}】结算单\n总花费 ${money(tot, t.cur)} · 人均 ${money(Math.round(tot / t.members.length), t.cur)}\n\n${lines.join('\n')}`;
-      try { await navigator.clipboard.writeText(text); toast('结算单已复制'); } catch (_) { prompt('请复制以下结算单', text); }
+      const tot = total(t), sec = eachMode(t) ? usedCurs(t).map((c) => [c, plan(t, c)]).filter(([, P]) => P.length) : [[t.cur, plan(t)]];
+      const lines = sec.map(([c, P]) => (sec.length > 1 ? `〔${c}〕\n` : '') + P.map((x) => `${mname(t, x.from)} → ${mname(t, x.to)}  ${money(x.cents, c)}`).join('\n')).join('\n\n');
+      const text = `【${t.name}】结算单\n总花费 ${money(tot, t.cur)} · 人均 ${money(Math.round(tot / t.members.length), t.cur)}\n\n${lines}`;
+      try { await navigator.clipboard.writeText(text); toast('结算单已复制'); } catch (_) { await ask({ title: '请复制以下结算单', text, ok: '完成', cancel: false }); }
       return;
     }
     case 'share': {
@@ -633,7 +825,7 @@ app.addEventListener('click', async (e) => {
     case 'g-name': m.name = v; break;
     case 'g-planet': m.planet = v; break;
     case 'g-go': return gateGo(el);
-    case 'sign-out': if (!confirm('确认退出登录？行星记账将同时退出；本机缓存的账本将被清除，重新登录后自动同步。')) return; signOut(); S.m = null; break;
+    case 'sign-out': if (!await ask({ title: '退出登录？', text: '行星记账将同时退出；本机缓存的账本将被清除，重新登录后自动同步。', ok: '退出登录' })) return; signOut(); S.m = null; break;
     case 'sync-now': await sync(); break;
     default: return;
   }
@@ -645,8 +837,12 @@ app.addEventListener('input', (e) => {
   if (!f || !m) return;
   if (f === 'amt') m.amt[e.target.dataset.i] = e.target.value;
   else if (f === 'mname') m.members[+e.target.dataset.i].name = e.target.value;
+  else if (f === 'cur' && m.type === 'trip') { m.cur = e.target.value; m.curTouched = true; }
   else m[f] = e.target.value;
   if (m.type === 'exp' && (f === 'amount' || f === 'amt')) document.getElementById('hint').innerHTML = hint(m);
+  if (m.type === 'exp' && f === 'rate') m.rateManual = true;
+  if (m.type === 'exp' && f === 'date' && !m.rateManual) fetchRate(m);
+  if (m.type === 'exp' && (f === 'rate' || f === 'amount')) { const hn = document.getElementById('rate-hint'); if (hn) hn.textContent = rateHint(m); }
   if (m.type === 'exp' && f === 'title' && !m.manualCat) {
     const g = guessCat(m.title);
     if (g && (g.cat !== m.cat || g.sub !== m.sub)) { Object.assign(m, g); const pos = e.target.selectionStart; render(); const inp = app.querySelector('[data-f="title"]'); inp?.focus(); inp?.setSelectionRange(pos, pos); }
