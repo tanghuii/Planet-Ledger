@@ -422,29 +422,26 @@ function catGrid(m) {
   }).join('');
   return `<div class="ed-box"><div class="ed-cats" style="--cols:${CATS.length}">${cells}${catArc(m)}</div></div>`;
 }
-function ringsAround(n, cx, cy, box) {
-  const DEG = Math.PI / 180, GAP = 68, EDGE = 32, out = [];
-  const span = (R) => {
-    const ok = [];
-    for (let t = 0; t < 360; t += 2) { const x = cx + R * Math.cos(t * DEG), y = cy + R * Math.sin(t * DEG); ok.push(x >= box.left + EDGE && x <= box.right - EDGE && y >= box.top + 36 && y <= box.bottom - 34); }
-    if (ok.every(Boolean)) return { a: 90, len: 360, full: true };
-    const N = ok.length; let best = { s: 0, len: 0 }, st = -1;
-    for (let i = 0; i < 2 * N; i++) {
-      const v = ok[i % N] && i - (st < 0 ? i : st) < N;
-      if (v && st < 0) st = i;
-      if ((!v || i === 2 * N - 1) && st >= 0) { if (i - st > best.len) best = { s: st, len: i - st }; st = -1; }
-    }
-    return { a: best.s * 2, len: best.len * 2, full: false };
-  };
+function arcToward(n, cx, cy, box) {
+  const DEG = Math.PI / 180, GAP = 64;
+  let dx = (box.left + box.right) / 2 - cx, dy = (box.top + box.bottom) / 2 - cy;
+  const w = box.right - box.left, hgt = box.bottom - box.top;
+  dx /= w; dy /= hgt;
+  if (Math.abs(dx) < 0.12) dx = 0;
+  if (Math.abs(dy) < 0.12) dy = 0;
+  const upper = cy < (box.top + box.bottom) / 2;
+  let base = dx || dy ? Math.atan2(dy, dx) / DEG : upper ? 90 : 270;
+  if (!upper && base < 0) base += 360;
+  let lo = base - 80, hi = base + 80;
+  if (dy > 0) { lo = Math.max(lo, 4); hi = Math.min(hi, 176); } else if (dy < 0) { lo = Math.max(lo, 184); hi = Math.min(hi, 356); }
+  const out = [];
   let left = n;
-  for (const R of [92, 162, 232, 302]) {
+  for (const R of [84, 148, 212, 276]) {
     if (!left) break;
-    const sp = span(R), cap = sp.full ? Math.floor(2 * Math.PI * R / GAP) : Math.floor(sp.len * DEG * R / GAP) + (sp.len > 0 ? 1 : 0);
-    if (!cap) continue;
-    const want = left <= cap ? left : Math.min(cap, Math.ceil(left / 2));
-    const k = R === 302 ? Math.min(cap, left) : want;
+    const step = 2 * Math.asin(Math.min(1, GAP / 2 / R)) / DEG, cap = Math.floor((hi - lo) / step) + 1, k = Math.min(cap, left), half = (k - 1) * step / 2;
+    const theta = Math.min(Math.max(base, lo + half), hi - half);
     for (let i = 0; i < k; i++) {
-      const t = (sp.full ? 90 + 360 * i / k : k === 1 ? sp.a + sp.len / 2 : sp.a + sp.len * (i + 0.5) / k) * DEG;
+      const t = (theta + (i - (k - 1) / 2) * step) * DEG;
       out.push([Math.round(R * Math.cos(t)), Math.round(R * Math.sin(t))]);
     }
     left -= k;
@@ -459,7 +456,7 @@ function catArc(m) {
   const card = app.querySelector('.modal .card')?.getBoundingClientRect() ?? { left: 0, right: innerWidth, top: 0, bottom: innerHeight };
   const tile = app.querySelector(`.ed-cat[data-v="${c.k}"] .tile`)?.getBoundingClientRect();
   const cyv = tile ? tile.top + tile.height / 2 : (gr?.top ?? 300) + 22, cxc = tile ? tile.left + tile.width / 2 : cxv;
-  const spots = ringsAround(c.s.length, cxc, cyv, { left: Math.max(card.left, 0), right: Math.min(card.right, innerWidth), top: Math.max(card.top, 0), bottom: Math.min(card.bottom, innerHeight) });
+  const spots = arcToward(c.s.length, cxc, cyv, { left: Math.max(card.left, 0), right: Math.min(card.right, innerWidth), top: Math.max(card.top, 0), bottom: Math.min(card.bottom, innerHeight) });
   const bubbles = c.s.slice(0, spots.length).map((x, k) => {
     const [px, py] = spots[k];
     return `<button class="ed-arc-b${m.sub === x.k ? ' on' : ''}" data-act="sub" data-v="${x.k}" style="--x:${px}px;--y:${py}px;--d:${k * 28}ms"><span class="tile" style="background:${subColor(c, x)}">${svg(x.i ?? c.i)}</span><span>${h(x.n)}</span></button>`;
