@@ -423,28 +423,16 @@ function catGrid(m) {
   return `<div class="ed-box"><div class="ed-cats" style="--cols:${CATS.length}">${cells}${catArc(m)}</div></div>`;
 }
 function arcToward(n, cx, cy, box) {
-  const DEG = Math.PI / 180, GAP = 64;
-  let dx = (box.left + box.right) / 2 - cx, dy = (box.top + box.bottom) / 2 - cy;
-  const w = box.right - box.left, hgt = box.bottom - box.top;
-  dx /= w; dy /= hgt;
-  if (Math.abs(dx) < 0.12) dx = 0;
-  if (Math.abs(dy) < 0.12) dy = 0;
-  const upper = cy < (box.top + box.bottom) / 2;
-  let base = dx || dy ? Math.atan2(dy, dx) / DEG : upper ? 90 : 270;
-  if (!upper && base < 0) base += 360;
-  let lo = base - 80, hi = base + 80;
-  if (dy > 0) { lo = Math.max(lo, 4); hi = Math.min(hi, 176); } else if (dy < 0) { lo = Math.max(lo, 184); hi = Math.min(hi, 356); }
+  const DEG = Math.PI / 180, GAP = 66, SPAN = 180;
+  const fx = (cx - box.left) / (box.right - box.left), upper = cy < (box.top + box.bottom) / 2;
+  const side = fx < 1 / 3 ? 'right' : fx > 2 / 3 ? 'left' : upper ? 'down' : 'up';
+  const base = { right: 0, down: 90, left: 180, up: 270 }[side];
+  const R = Math.max(84, n > 1 ? GAP * (n - 1) / (SPAN * DEG) : 84);
   const out = [];
-  let left = n;
-  for (const R of [84, 148, 212, 276]) {
-    if (!left) break;
-    const step = 2 * Math.asin(Math.min(1, GAP / 2 / R)) / DEG, cap = Math.floor((hi - lo) / step) + 1, k = Math.min(cap, left), half = (k - 1) * step / 2;
-    const theta = Math.min(Math.max(base, lo + half), hi - half);
-    for (let i = 0; i < k; i++) {
-      const t = (theta + (i - (k - 1) / 2) * step) * DEG;
-      out.push([Math.round(R * Math.cos(t)), Math.round(R * Math.sin(t))]);
-    }
-    left -= k;
+  for (let i = 0; i < n; i++) {
+    const f = n > 1 ? i / (n - 1) : 0.5;
+    const t = (side === 'down' ? base + SPAN / 2 - f * SPAN : side === 'up' ? base - SPAN / 2 + f * SPAN : side === 'right' ? base - SPAN / 2 + f * SPAN : base + SPAN / 2 - f * SPAN) * DEG;
+    out.push([Math.round(R * Math.cos(t)), Math.round(R * Math.sin(t))]);
   }
   return out;
 }
