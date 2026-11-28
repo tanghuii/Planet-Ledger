@@ -12,6 +12,7 @@ const persist = () => { ls.set('trip.dirty', C.dirty); ls.set('trip.since', C.si
 const meta = (t) => ({ name: t.name, cur: t.cur, planet: t.planet, members: t.members });
 const isUserAcct = () => (C.session?.email ?? '').endsWith(USER_DOMAIN);
 const myName = () => C.session?.name || (isUserAcct() ? '用户名账号' : C.session?.email ?? '');
+const shortName = () => C.session?.name || (isUserAcct() ? '' : (C.session?.email ?? '').split('@')[0]);
 
 const loadSession = () => { C.session = ls.get('hl.session', null); };
 function saveSession(o) {
@@ -80,7 +81,7 @@ function signOut() {
 }
 function forget() {
   C.session = null; C.state = 'off';
-  for (const t of S.trips.filter((x) => x.cloud)) drop(t);
+  S.trips = []; S.tid = null;
   C.dirty = {}; C.since = ''; persist(); ls.set('trip.user', null); save();
 }
 
@@ -101,7 +102,7 @@ async function afterLogin() {
     C.dirty = {}; C.since = '';
     for (const c of codes) { try { await api('POST', '/rest/v1/rpc/join_trip', { c }); } catch (e) {} }
   }
-  ls.set('trip.user', me);
+  ls.set('trip.user', me); ls.set('trip.seen', true);
   for (const t of S.trips.filter((x) => !x.cloud)) C.dirty[`t|${t.id}`] = ++C.v;
   persist(); save();
   await sync();
