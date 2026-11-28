@@ -63,6 +63,18 @@ const catOf = (k) => CATS.find((c) => c.k === k) ?? CATS[5];
 const subOf = (x) => catOf(x.cat).s.find((s) => s.k === x.sub) ?? null;
 const labelOf = (x) => subOf(x)?.n ?? catOf(x.cat).n;
 const iconOf = (x) => subOf(x)?.i ?? catOf(x.cat).i;
+function shade(hex, i, n) {
+  const r = parseInt(hex.slice(1, 3), 16) / 255, g = parseInt(hex.slice(3, 5), 16) / 255, b = parseInt(hex.slice(5, 7), 16) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  let hh = 0, ss = 0;
+  if (d) { ss = d / (1 - Math.abs(2 * l - 1)); hh = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; hh *= 60; }
+  const f = n > 1 ? i / (n - 1) - 0.5 : 0, H = (hh + f * 34 + 360) % 360, L = Math.min(0.7, Math.max(0.36, l - f * 0.2)), S2 = Math.min(1, ss * (1 - Math.abs(f) * 0.15));
+  const C = (1 - Math.abs(2 * L - 1)) * S2, X = C * (1 - Math.abs((H / 60) % 2 - 1)), m = L - C / 2;
+  const [r1, g1, b1] = H < 60 ? [C, X, 0] : H < 120 ? [X, C, 0] : H < 180 ? [0, C, X] : H < 240 ? [0, X, C] : H < 300 ? [X, 0, C] : [C, 0, X];
+  return '#' + [r1, g1, b1].map((v) => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join('');
+}
+const subColor = (c, sub) => (sub ? shade(c.c, c.s.indexOf(sub), c.s.length) : c.c);
+const colorOf = (x) => subColor(catOf(x.cat), subOf(x));
 function guessCat(text) {
   if (!text) return null;
   for (const c of CATS) for (const s of c.s) if (s.w?.test(text)) return { cat: c.k, sub: s.k };
@@ -236,7 +248,7 @@ function billRow(t, x) {
     <div class="main"><div class="title">${h(mname(t, x.payer))} → ${h(mname(t, x.to))}</div><div class="sub">还款</div></div><div class="num muted">${money(x.cents, curOf(t, x))}</div></div>`;
   const c = catOf(x.cat), k = Object.values(shares(x)).filter((v) => v > 0).length, sub = subOf(x);
   const who = k === t.members.length ? '全员' : `${k} 人`;
-  return `<div class="row click tx ${S.sel?.has(x.id) ? 'picked' : ''}" data-act="detail" data-id="${x.id}">${ck}<div class="tile" style="background:${c.c}">${svg(iconOf(x))}</div>
+  return `<div class="row click tx ${S.sel?.has(x.id) ? 'picked' : ''}" data-act="detail" data-id="${x.id}">${ck}<div class="tile" style="background:${colorOf(x)}">${svg(iconOf(x))}</div>
     <div class="main"><div class="title">${h(x.title || labelOf(x))}${x.title && sub ? ` <span class="badge gray">${h(sub.n)}</span>` : ''}</div><div class="sub">${avatar(t, x.payer, 'sm')}${h(mname(t, x.payer))} 付 · ${who}${x.mode === 'amt' ? '按金额分' : '均分'}</div></div>
     <div class="amt"><span class="num">${money(x.cents, curOf(t, x))}</span>${foreign(t, x) ? `<span class="small muted">≈ ${inBase(t, x) ? money(inBase(t, x), t.cur) : '汇率获取中'}</span>` : x.mode !== 'amt' && k > 1 ? `<span class="small muted">每人 ${money(Math.round(x.cents / k), t.cur)}</span>` : ''}</div></div>`;
 }
@@ -270,7 +282,7 @@ function detailForm(m) {
   const c = catOf(x.cat), sub = subOf(x), sh = shares(x), mine = t.members.find(isMe);
   const rows = t.members.filter((p) => sh[p.id] > 0).map((p) => `<div class="share-row ${isMe(p) ? 'me' : ''}">${avatar(t, p.id, 'sm')}<span class="nm">${h(p.name)}${meTag(p)}</span><b class="num">${money(sh[p.id], curOf(t, x))}</b></div>`).join('');
   return `${head('账单详情')}
-    <div class="dt-hero"><div class="tile" style="background:${c.c}">${svg(iconOf(x))}</div><div><div class="dt-title">${h(x.title || labelOf(x))}</div><div class="big num">${money(x.cents, curOf(t, x))}</div></div></div>
+    <div class="dt-hero"><div class="tile" style="background:${colorOf(x)}">${svg(iconOf(x))}</div><div><div class="dt-title">${h(x.title || labelOf(x))}</div><div class="big num">${money(x.cents, curOf(t, x))}</div></div></div>
     ${foreign(t, x) ? kv('折合', x.rate ? `${money(inBase(t, x), t.cur)}<span class="muted small">（1 ${curOf(t, x)} = ${x.rate} ${t.cur}）</span>` : '汇率获取中') : ''}
     ${kv('分类', h(c.n + (sub ? ' · ' + sub.n : '')))}${kv('日期', dayLabel(x.date))}${kv('付款人', `${avatar(t, x.payer, 'sm')} ${h(mname(t, x.payer))}`)}
     ${kv('分摊方式', x.mode === 'amt' ? '按金额' : `均分 · ${Object.keys(sh).length} 人`)}
@@ -406,7 +418,7 @@ function expForm(m) {
 function catGrid(m) {
   const cells = CATS.map((c) => {
     const on = m.cat === c.k, sb = on && m.sub ? c.s.find((x) => x.k === m.sub) : null;
-    return `<button class="ed-cat ${on ? 'on' : ''}${sb ? ' sub' : ''}" data-act="cat" data-v="${c.k}"><span class="tile" style="background:${c.c}">${svg(sb?.i ?? c.i)}</span><span>${h(sb?.n ?? c.n)}</span></button>`;
+    return `<button class="ed-cat ${on ? 'on' : ''}${sb ? ' sub' : ''}" data-act="cat" data-v="${c.k}"><span class="tile" style="background:${subColor(c, sb)}">${svg(sb?.i ?? c.i)}</span><span>${h(sb?.n ?? c.n)}</span></button>`;
   }).join('');
   return `<div class="ed-box"><div class="ed-cats" style="--cols:${CATS.length}">${cells}${catArc(m)}</div></div>`;
 }
@@ -450,7 +462,7 @@ function catArc(m) {
   const spots = ringsAround(c.s.length, cxc, cyv, { left: Math.max(card.left, 0), right: Math.min(card.right, innerWidth), top: Math.max(card.top, 0), bottom: Math.min(card.bottom, innerHeight) });
   const bubbles = c.s.slice(0, spots.length).map((x, k) => {
     const [px, py] = spots[k];
-    return `<button class="ed-arc-b${m.sub === x.k ? ' on' : ''}" data-act="sub" data-v="${x.k}" style="--x:${px}px;--y:${py}px;--d:${k * 28}ms"><span class="tile" style="background:${c.c}">${svg(x.i ?? c.i)}</span><span>${h(x.n)}</span></button>`;
+    return `<button class="ed-arc-b${m.sub === x.k ? ' on' : ''}" data-act="sub" data-v="${x.k}" style="--x:${px}px;--y:${py}px;--d:${k * 28}ms"><span class="tile" style="background:${subColor(c, x)}">${svg(x.i ?? c.i)}</span><span>${h(x.n)}</span></button>`;
   }).join('');
   return `<div class="ed-arc" style="--cx:${((col + 0.5) / cols * 100).toFixed(2)}%;--row:0">
     <button class="ed-arc-bg" data-act="arc-x" aria-label="收起"></button>
