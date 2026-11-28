@@ -321,7 +321,7 @@ function gateView() {
     <div class="card stack gate-form">${joinFields}${authFields}
       <div class="err" id="err"></div>
       <button class="btn primary gate-go" data-act="g-go">${go}</button>
-      ${!logged && !g.sent && C.google ? `<div class="or"><span>或</span></div><button class="btn google-btn" data-act="g-google">${GOOGLE_G}${inv ? '使用 Google 账号登录并加入' : '使用 Google 账号登录'}</button>` : ''}</div>
+      ${!logged && !g.sent && C.google ? `<button class="btn google-btn" data-act="g-google">${GOOGLE_G}${inv ? '使用 Google 账号登录并加入' : '使用 Google 账号登录'}</button>` : ''}</div>
     ${logged ? '' : '<p class="muted small" style="text-align:center">与行星记账使用同一账号，已注册可直接登录。</p>'}
     ${inv ? '' : appLink()}
   </div>`;

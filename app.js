@@ -937,8 +937,7 @@ function loginView() {
   const heading = { login: tr('登录', 'Sign in'), register: tr('注册新账号', 'Create an account'), forgot: tr('找回密码', 'Reset password'), reset: tr('设置新密码', 'Set a new password'), sent: tr('查收邮件', 'Check your email') }[mode];
   const email = `<label class="f">${tr('邮箱', 'Email')}<input id="l-email" type="email" autocomplete="username" inputmode="email" value="${h(state.authEmail || '')}"></label>`;
   if (state.googleOn === undefined) { state.googleOn = false; cloudFetch('/auth/v1/settings', { headers: { apikey: state.cfg.key } }).then((r) => r.json()).then((j) => { if (j?.external?.google) { state.googleOn = true; if (!state.session) render(); } }).catch(() => {}); }
-  const googleBox = state.googleOn && (mode === 'login' || mode === 'register') ? `<div class="or"><span>${tr('或', 'or')}</span></div>
-    <a class="btn google-btn" href="${state.cfg.url.replace(/\/+$/, '')}/auth/v1/authorize?provider=google&redirect_to=${HERE}">${GOOGLE_G}${tr('使用 Google 账号登录', 'Continue with Google')}</a>` : '';
+  const googleBox = state.googleOn && (mode === 'login' || mode === 'register') ? `<a class="btn google-btn" href="${state.cfg.url.replace(/\/+$/, '')}/auth/v1/authorize?provider=google&redirect_to=${HERE}">${GOOGLE_G}${tr('使用 Google 账号登录', 'Continue with Google')}</a>` : '';
   // 邮件已发出：告诉用户发到哪了、接下来点什么，并能重发
   // 注册后的激活：和 App 一样——"账户激活邮件已发送"，点"已激活"用刚输的账号密码直接登录（密码只留在内存里）
   const sentBox = mode === 'sent' ? (state.sentKind === 'recovery'
