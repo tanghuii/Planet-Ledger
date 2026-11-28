@@ -5,7 +5,7 @@ const ls = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } },
   set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
-const C = { session: null, nick: '', reqs: [], phone: false, state: 'off', msg: '', last: 0, dirty: ls.get('trip.dirty', {}), v: 0, since: ls.get('trip.since', ''), running: null, again: false, t: 0 };
+const C = { session: null, nick: '', reqs: [], google: false, state: 'off', msg: '', last: 0, dirty: ls.get('trip.dirty', {}), v: 0, since: ls.get('trip.since', ''), running: null, again: false, t: 0 };
 const enc = encodeURIComponent;
 const persist = () => { ls.set('trip.dirty', C.dirty); ls.set('trip.since', C.since); };
 const meta = (t) => ({ name: t.name, cur: t.cur, planet: t.planet, members: t.members, ...(t.linked ? { linked: t.linked } : {}) });
@@ -14,7 +14,7 @@ const shortName = () => C.nick || (C.session?.email ?? '').split('@')[0];
 
 const loadSession = () => { C.session = ls.get('hl.session', null); };
 function saveSession(o) {
-  C.session = { access: o.access_token, refresh: o.refresh_token, expires: Date.now() + (o.expires_in ?? 3600) * 1000, user: o.user.id, email: o.user.email || (o.user.phone ? '+' + String(o.user.phone).replace(/^\+/, '') : '') };
+  C.session = { access: o.access_token, refresh: o.refresh_token, expires: Date.now() + (o.expires_in ?? 3600) * 1000, user: o.user.id, email: o.user.email ?? '' };
   ls.set('hl.session', C.session);
 }
 const NICK_ID = 14;
@@ -43,8 +43,7 @@ async function cfetch(path, init) {
   throw last;
 }
 const ERRS = [
-  [/invalid login/i, '邮箱或密码不正确。'], [/token has expired|invalid.*otp|otp.*(expired|invalid)/i, '验证码不正确或已过期。'], [/phone.*(disabled|not enabled)|unsupported phone/i, '暂不支持手机号登录。'],
-  [/invalid.*phone|phone.*invalid/i, '请填写正确的手机号。'], [/unable to validate email|invalid.*email/i, '请填写正确的邮箱。'], [/only the owner can approve/i, '仅创建人可审批。'], [/request_join|decide_request|PGRST202/i, '服务端尚未完成更新，暂不可用。'],
+  [/invalid login/i, '邮箱或密码不正确。'], [/unable to validate email|invalid.*email/i, '请填写正确的邮箱。'], [/only the owner can approve/i, '仅创建人可审批。'], [/request_join|decide_request|PGRST202/i, '服务端尚未完成更新，暂不可用。'],
   [/weak password|password.*(weak|at least)/i, '密码至少 6 位。'], [/trip not found/i, '该账本不存在或已删除。'], [/not confirmed/i, '邮箱尚未验证，请点击邮件中的确认链接。'],
   [/rate limit|too many|security purposes/i, '操作过于频繁，请几分钟后再试。'], [/only the owner/i, '仅创建人可删除账本。'],
 ];
@@ -86,22 +85,20 @@ async function signUp(email, pass) {
   return 'sent';
 }
 const resendSignup = (email) => api('POST', `/auth/v1/resend?redirect_to=${HERE}`, { type: 'signup', email: email.trim() }, { auth: false });
-const sendOtp = (phone) => api('POST', '/auth/v1/otp', { phone }, { auth: false });
-async function verifyOtp(phone, code) {
-  saveSession(await api('POST', '/auth/v1/verify', { type: 'sms', phone, token: code.trim() }, { auth: false }));
-}
+const googleUrl = () => `${CLOUD.url.replace(/\/+$/, '')}/auth/v1/authorize?provider=google&redirect_to=${HERE}`;
 async function loadAuthSettings() {
-  try { const r = await cfetch('/auth/v1/settings', { headers: { apikey: CLOUD.key } }); C.phone = !!(await r.json())?.external?.phone; } catch (e) {}
+  try { const r = await cfetch('/auth/v1/settings', { headers: { apikey: CLOUD.key } }); C.google = !!(await r.json())?.external?.google; } catch (e) {}
 }
 async function adoptLinkSession() {
   const p = new URLSearchParams(location.hash.slice(1)), access = p.get('access_token');
+  if (p.get('error')) { history.replaceState(null, '', location.pathname); setTimeout(() => toast(p.get('error') === 'access_denied' ? '已取消登录。' : '登录未完成，请重试。'), 300); return false; }
   if (!access) return false;
   history.replaceState(null, '', location.pathname);
   try {
     const r = await cfetch('/auth/v1/user', { headers: { apikey: CLOUD.key, Authorization: `Bearer ${access}` } });
     if (!r.ok) return false;
     saveSession({ access_token: access, refresh_token: p.get('refresh_token'), expires_in: Number(p.get('expires_in')) || 3600, user: await r.json() });
-    return true;
+    return p.get('type') || 'oauth';
   } catch (e) { return false; }
 }
 function signOut() {

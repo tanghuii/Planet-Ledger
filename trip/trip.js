@@ -292,9 +292,8 @@ function accountForm() {
     <div class="sync-line" data-s="${C.state}"><i></i>${h(syncLabel())}${C.last ? `<span class="muted"> · ${new Date(C.last).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</span>` : ''}</div>
     <div class="acts"><button class="btn danger" data-act="sign-out">退出登录</button><button class="btn primary" data-act="sync-now">立即同步</button></div>`;
 }
-const CCS = [['+31', '荷兰'], ['+49', '德国'], ['+32', '比利时'], ['+352', '卢森堡'], ['+33', '法国'], ['+44', '英国'], ['+353', '爱尔兰'], ['+39', '意大利'], ['+34', '西班牙'], ['+351', '葡萄牙'], ['+41', '瑞士'], ['+43', '奥地利'], ['+45', '丹麦'], ['+46', '瑞典'], ['+47', '挪威'], ['+358', '芬兰'], ['+354', '冰岛'], ['+48', '波兰'], ['+420', '捷克'], ['+36', '匈牙利'], ['+30', '希腊']];
-const newGate = () => ({ via: 'email', mode: ls.get('trip.seen', false) ? 'login' : 'signup', email: '', pass: '', pass2: '', cc: '+31', phone: '', code: '' });
-const phoneOf = (g) => g.cc + String(g.phone ?? '').replace(/\D/g, '').replace(/^0+/, '');
+const newGate = () => ({ mode: ls.get('trip.seen', false) ? 'login' : 'signup', email: '', pass: '', pass2: '' });
+const GOOGLE_G = '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.2-2.1 3.5-5.1 3.5-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 0 1 0-4.6V6.6h-4a12 12 0 0 0 0 10.8z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.3 6.6l4 3.1c.9-2.8 3.6-4.9 6.7-4.9z"/></svg>';
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 function gateView() {
@@ -309,19 +308,11 @@ function gateView() {
         <p class="muted small">请前往 ${h(g.sent)} 点击邮件中的链接完成激活，激活后返回此页登录。</p></div>
       <label class="f">密码<input type="password" data-f="pass" autocomplete="current-password" value="${h(g.pass)}"></label>
       <div class="acts"><button class="btn link plain" data-act="g-unsent" style="margin-right:auto">更换邮箱</button><button class="btn" data-act="g-resend">重新发送</button></div>` : `
-      ${C.phone ? `<div class="seg"><button class="${g.via !== 'phone' ? 'on' : ''}" data-act="g-via" data-v="email">邮箱</button><button class="${g.via === 'phone' ? 'on' : ''}" data-act="g-via" data-v="phone">手机号</button></div>` : ''}
-      ${g.via === 'phone' ? `
-      <div class="phone-row"><select data-f="cc">${CCS.map(([c, n]) => `<option value="${c}" ${g.cc === c ? 'selected' : ''}>${n} ${c}</option>`).join('')}</select>
-        <input data-f="phone" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="手机号" value="${h(g.phone ?? '')}"></div>
-      <div class="phone-row"><input data-f="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="短信验证码" value="${h(g.code ?? '')}">
-        <button class="btn" data-act="g-otp">${g.codeSent ? '重新获取' : '获取验证码'}</button></div>
-      <p class="muted small" style="margin:0">目前支持欧洲手机号。未注册的号码验证后自动注册。</p>` : `
       <div class="seg"><button class="${g.mode === 'signup' ? 'on' : ''}" data-act="g-mode" data-v="signup">注册</button><button class="${g.mode === 'login' ? 'on' : ''}" data-act="g-mode" data-v="login">登录</button></div>
       <label class="f">邮箱<input data-f="email" type="email" inputmode="email" autocomplete="username" autocapitalize="off" maxlength="80" value="${h(g.email ?? '')}"></label>
       <label class="f">密码${g.mode === 'signup' ? '（至少 6 位）' : ''}<input type="password" data-f="pass" autocomplete="${g.mode === 'signup' ? 'new-password' : 'current-password'}" value="${h(g.pass)}"></label>
-      ${g.mode === 'signup' ? `<label class="f">确认密码<input type="password" data-f="pass2" autocomplete="new-password" value="${h(g.pass2)}"></label>` : '<a class="btn link plain" href="../" style="justify-self:end">忘记密码</a>'}`}`;
+      ${g.mode === 'signup' ? `<label class="f">确认密码<input type="password" data-f="pass2" autocomplete="new-password" value="${h(g.pass2)}"></label>` : '<a class="btn link plain" href="../" style="justify-self:end">忘记密码</a>'}`;
   const go = g.sent && !logged ? (inv ? '已激活，登录并加入' : '已激活，登录')
-    : g.via === 'phone' && !logged ? (inv ? '验证并加入' : '验证并登录')
     : inv ? (logged ? '加入账本' : g.mode === 'signup' ? '注册并加入' : '登录并加入') : g.mode === 'signup' ? '注册' : '登录';
   return `<div class="wrap tr gate">
     <div class="gate-brand">${planetSvg(PLANET_BRAND, { px: 80 })}<h1>行星旅行记账</h1><p class="muted">多人共同记账，旅行结束一键结算</p></div>
@@ -329,7 +320,8 @@ function gateView() {
       <div class="muted small">${h(inv.by || '朋友')} 邀请你加入</div><div class="title">${h(p.name)}</div><div class="muted small">${names.length} 人 · ${p.items} 笔账单</div></div>` : '<div class="muted">正在读取邀请信息…</div>'}</div>` : ''}
     <div class="card stack gate-form">${joinFields}${authFields}
       <div class="err" id="err"></div>
-      <button class="btn primary gate-go" data-act="g-go">${go}</button></div>
+      <button class="btn primary gate-go" data-act="g-go">${go}</button>
+      ${!logged && !g.sent && C.google ? `<div class="or"><span>或</span></div><button class="btn google-btn" data-act="g-google">${GOOGLE_G}${inv ? '使用 Google 账号登录并加入' : '使用 Google 账号登录'}</button>` : ''}</div>
     ${logged ? '' : '<p class="muted small" style="text-align:center">与行星记账使用同一账号，已注册可直接登录。</p>'}
     ${inv ? '' : appLink()}
   </div>`;
@@ -505,15 +497,16 @@ app.addEventListener('click', async (e) => {
     }
     case 'copy-num': try { await navigator.clipboard.writeText(t.cloud.num); toast('编号已复制'); } catch (_) {} return;
     case 'g-mode': m.mode = v; break;
-    case 'g-via': m.via = v; break;
     case 'g-unsent': m.sent = null; break;
     case 'g-resend': try { await resendSignup(m.sent); toast('已重新发送。'); } catch (x) { err(x.message); } return;
-    case 'g-otp': {
-      if (String(m.phone ?? '').replace(/\D/g, '').length < 6) return err('请填写正确的手机号。');
-      if (m.otpAt && Date.now() - m.otpAt < 60000) return err(`请 ${Math.ceil((60000 - (Date.now() - m.otpAt)) / 1000)} 秒后再获取。`);
-      el.disabled = true;
-      try { await sendOtp(phoneOf(m)); m.codeSent = true; m.otpAt = Date.now(); toast('验证码已发送。'); } catch (x) { el.disabled = false; return err(x.message); }
-      break;
+    case 'g-google': {
+      if (m.invite) {
+        if (!m.invite.info) return err('正在读取邀请信息，请稍候。');
+        if (!(m.name ?? '').trim()) return err('请填写账本内显示名称。');
+        ls.set('trip.pendingInvite', { code: m.invite.code, name: m.name.trim(), planet: m.planet });
+      }
+      location.href = googleUrl();
+      return;
     }
     case 'g-name': m.name = v; break;
     case 'g-planet': m.planet = v; break;
@@ -551,10 +544,7 @@ async function gateGo(el) {
   }
   const fresh = !C.session;
   if (fresh && g.sent) { if (!g.pass) return err('请填写密码。'); }
-  else if (fresh && g.via === 'phone') {
-    if (!g.codeSent) return err('请先获取验证码。');
-    if (!/^\d{4,8}$/.test((g.code ?? '').trim())) return err('请填写短信验证码。');
-  } else if (fresh) {
+  else if (fresh) {
     if (!EMAIL_RE.test(g.email.trim())) return err('请填写正确的邮箱。');
     if (g.pass.length < 6) return err('密码至少 6 位。');
     if (g.mode === 'signup' && g.pass !== g.pass2) return err('两次输入的密码不一致。');
@@ -564,7 +554,6 @@ async function gateGo(el) {
   try {
     if (fresh) {
       if (g.sent) await signIn(g.sent, g.pass);
-      else if (g.via === 'phone') await verifyOtp(phoneOf(g), g.code);
       else if (g.mode === 'signup') {
         if (inv) ls.set('trip.pendingInvite', { code: inv.code, name, planet: g.planet });
         if (await signUp(g.email, g.pass) === 'sent') { g.sent = g.email.trim(); render(); return; }
@@ -629,5 +618,5 @@ window.addEventListener('hashchange', fromHash);
   await fromHash();
   if (C.session) await afterLogin();
   render();
-  if (linked) toast('邮箱已激活，已登录。');
+  if (linked) toast(linked === 'signup' ? '邮箱已激活，已登录。' : `已登录：${myName()}`);
 })();

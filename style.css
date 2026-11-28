@@ -689,6 +689,6 @@ button.rb-note { cursor: pointer; }
 .cc .pj-budget b:not(.out), .cc .pj-badd { color: #fff; } .cc .pj-bar { background: rgba(255, 255, 255, .22); } .cc .pj-bar i:not(.over) { background: #fff; }
 .trip-entry { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 12px 14px; text-decoration: none; color: var(--text); text-align: left; }
 .trip-entry > div { flex: 1; min-width: 0; }
-.login .phone-row { display: flex; gap: 8px; }
-.login .phone-row select { width: auto; flex: none; }
-.login .phone-row input { flex: 1; min-width: 0; }
+.login .or { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
+.login .or::before, .login .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.login .google-btn { display: flex; align-items: center; justify-content: center; gap: 10px; text-decoration: none; color: var(--text); }
