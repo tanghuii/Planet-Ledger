@@ -191,6 +191,17 @@ function billRow(t, x) {
     <div class="amt"><span class="num">${money(x.cents, t.cur)}</span>${x.mode !== 'amt' && k > 1 ? `<span class="small muted">每人 ${money(Math.round(x.cents / k), t.cur)}</span>` : ''}</div></div>`;
 }
 
+function copiedForm(m) {
+  const t = trip(), can = navigator.share || window.PlanetApp;
+  if (!m.ok) return `${head('请手动复制')}
+    <p class="muted small" style="margin:0">当前浏览器不支持自动复制。请长按下方文字，全选后复制，再发送给同行成员。</p>
+    <textarea class="invite-text" readonly rows="4">${h(inviteText(t, m))}</textarea>
+    <div class="acts">${can ? '<button class="btn" data-act="sys-share">去分享</button>' : ''}<button class="btn primary" data-act="close">完成</button></div>`;
+  return `<div class="copied"><span class="ok-ring">${svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>')}</span>
+      <b>邀请已复制</b>
+      <p class="muted small">邀请文字和链接已复制到剪贴板。打开微信、WhatsApp 等聊天，粘贴后发送给同行成员即可。</p></div>
+    <div class="acts copied-acts"><button class="btn" data-act="close">知道了</button>${can ? '<button class="btn primary" data-act="sys-share">去分享</button>' : '<button class="btn primary" data-act="back-share">返回邀请</button>'}</div>`;
+}
 function selBar(t) {
   const xs = t.items.filter((x) => S.sel.has(x.id)), sum = xs.filter((x) => x.kind !== 'pay').reduce((s, x) => s + x.cents, 0);
   const all = t.items.length > 0 && t.items.every((x) => S.sel.has(x.id));
@@ -306,7 +317,7 @@ const syncBtn = () => `<button class="round ico sync" data-s="${C.state}" data-a
 function modalView() {
   const m = S.m;
   if (!m) return '';
-  const forms = { exp: expForm, pay: payForm, trip: tripForm, share: shareForm, account: accountForm, link: linkForm, joinnum: joinNumForm, reqs: reqsForm, detail: detailForm, del: delForm };
+  const forms = { exp: expForm, pay: payForm, trip: tripForm, share: shareForm, account: accountForm, link: linkForm, joinnum: joinNumForm, reqs: reqsForm, detail: detailForm, del: delForm, copied: copiedForm };
   const inner = forms[m.type](m);
   return `<div class="modal" data-act="bg"><div class="card sheet">${inner}</div></div>`;
 }
@@ -564,8 +575,9 @@ app.addEventListener('click', async (e) => {
     }
     case 'copy':
       setNick(m.nick).catch(() => {});
-      try { await navigator.clipboard.writeText(inviteText(t, m)); toast('邀请已复制'); } catch (_) { app.querySelector('.invite-text')?.select(); }
-      return;
+      try { await navigator.clipboard.writeText(inviteText(t, m)); S.m = { ...m, type: 'copied', ok: true }; } catch (_) { S.m = { ...m, type: 'copied', ok: false }; }
+      break;
+    case 'back-share': S.m = { ...m, type: 'share' }; break;
     case 'sys-share':
       setNick(m.nick).catch(() => {});
       if (window.PlanetApp) { window.PlanetApp.share(inviteText(t, m)); return; }

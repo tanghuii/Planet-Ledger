@@ -190,3 +190,12 @@
 .avs .av.pl { box-shadow: none; }
 .avs .av.more { background: rgba(255, 255, 255, .25); font-size: 11px; }
 .tr-hero-sub { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+.copied { display: grid; justify-items: center; text-align: center; gap: 8px; padding: 6px 4px 0; }
+.copied b { font-size: 18px; }
+.copied p { margin: 0; line-height: 1.6; }
+.ok-ring { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--income) 16%, transparent); animation: ok-pop .35s cubic-bezier(.34, 1.56, .64, 1); }
+.ok-ring svg { width: 30px; height: 30px; fill: none; stroke: var(--income); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+@keyframes ok-pop { from { transform: scale(.6); opacity: 0; } }
+.copied-acts { justify-content: stretch; }
+.copied-acts .btn { flex: 1; padding: 11px; }
+@media (prefers-reduced-motion: reduce) { .ok-ring { animation: none; } }
