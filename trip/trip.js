@@ -250,7 +250,7 @@ function shareForm(m) {
     <p class="muted small" style="margin:0">将以下邀请发送给同行成员。对方点击链接并注册或登录后即可加入，账单自动同步。</p>
     <label class="f">邀请人名称<input data-f="nick" maxlength="20" placeholder="对方看到的名称" value="${h(m.nick)}"></label>
     <textarea class="invite-text" readonly rows="4">${h(m.base ? inviteText(t, m) : '正在生成邀请链接…')}</textarea>
-    <div class="acts">${navigator.share ? `<button class="btn" data-act="sys-share" ${m.base ? '' : 'disabled'}>发送</button>` : ''}<button class="btn primary" data-act="copy" ${m.base ? '' : 'disabled'}>复制邀请</button></div>`;
+    <div class="acts">${navigator.share || window.PlanetApp ? `<button class="btn" data-act="sys-share" ${m.base ? '' : 'disabled'}>发送</button>` : ''}<button class="btn primary" data-act="copy" ${m.base ? '' : 'disabled'}>复制邀请</button></div>`;
 }
 function accountForm() {
   const n = S.trips.filter((t) => t.cloud).length;
@@ -417,6 +417,7 @@ app.addEventListener('click', async (e) => {
       return;
     case 'sys-share':
       setNick(m.nick).catch(() => {});
+      if (window.PlanetApp) { window.PlanetApp.share(inviteText(t, m)); return; }
       try { await navigator.share({ title: `行星旅行记账 · ${t.name}`, text: inviteText(t, m) }); } catch (_) {}
       return;
     case 'save-nick':
