@@ -403,43 +403,6 @@ function expForm(m) {
     <div class="err" id="err"></div>
     <div class="acts">${m.id ? '<button class="btn danger" data-act="del">删除</button>' : ''}<button class="btn" data-act="close">取消</button><button class="btn primary" data-act="save-exp">保存</button></div>`;
 }
-function arcSpots(n, xmin, xmax, room) {
-  const GAP = 66, DEG = Math.PI / 180;
-  const ring = (R) => {
-    // 这一圈上能放的最长的一段角度（0° 朝右，90° 朝外），一度一度地扫
-    let best = null, from = null;
-    for (let t = -12; t <= 193; t++) {
-      const x = R * Math.cos(t * DEG), y = R * Math.sin(t * DEG), ok = t <= 192 && x >= xmin && x <= xmax && y >= -14 && y <= room;
-      if (ok && from == null) from = t;
-      if (!ok && from != null) { if (!best || t - 1 - from > best[1] - best[0]) best = [from, t - 1]; from = null; }
-    }
-    const step = 2 * Math.asin(Math.min(1, GAP / 2 / R)) / DEG;
-    return { R, a: best?.[0] ?? 90, b: best?.[1] ?? 90, step, cap: best ? Math.floor((best[1] - best[0]) / step + 0.001) + 1 : 0 };
-  };
-  let rings = [];
-  for (let R = 78; R <= 150 && !rings.length; R += 6) { const r = ring(R); if (r.cap >= n) rings = [{ ...r, n }]; }
-  if (!rings.length) {
-    // 两圈：里圈从 78 起，放不下就两圈一起往外挪，直到放得下
-    for (let R = 96; R <= 420 && !rings.length; R += 12) {
-      const a = ring(R), b = ring(R + 78);
-      if (a.cap + b.cap >= n && b.cap) rings = [{ ...a, n: 0 }, { ...b, n: 0 }];
-    }
-    if (!rings.length) return null;
-    // 按各圈放得下的数目摊开（6 个、里圈放得下 4 个外圈 6 个 → 里 3 外 3），零头给里圈（离手指近）
-    let left = n, caps = rings[0].cap + rings[1].cap;
-    for (const r of rings) { r.n = Math.min(r.cap, left, Math.ceil(left * r.cap / caps)); left -= r.n; caps -= r.cap; }
-    rings = rings.filter((r) => r.n);
-  }
-  const spots = [];
-  // 居中排；地方宽裕就比最小间距松一点。分成几圈时各圈张开的角度尽量一样大（外圈跟着里圈张开），看上去才是同心的扇面
-  const ext = Math.max(...rings.map((r) => Math.min((r.n - 1) * r.step * 1.22, r.b - r.a)));
-  for (const r of rings) {
-    const gap = r.n > 1 ? Math.min(Math.max(r.step * 1.22, ext / (r.n - 1)), (r.b - r.a) / (r.n - 1)) : 0, start = (r.a + r.b) / 2 - (r.n - 1) * gap / 2;
-    // 从左到右：角度从大到小
-    for (let k = r.n - 1; k >= 0; k--) { const t = (start + k * gap) * DEG; spots.push([Math.round(r.R * Math.cos(t)), Math.round(r.R * Math.sin(t))]); }
-  }
-  return Object.assign(spots, { rings: rings.length });
-}
 function catGrid(m) {
   const cells = CATS.map((c) => {
     const on = m.cat === c.k, sb = on && m.sub ? c.s.find((x) => x.k === m.sub) : null;
@@ -447,27 +410,44 @@ function catGrid(m) {
   }).join('');
   return `<div class="ed-box"><div class="ed-cats" style="--cols:${CATS.length}">${cells}${catArc(m)}</div></div>`;
 }
-function bigArcs(n, dx, W) {
-  const half = Math.min(W, 560) / 2 - 36, DEG = Math.PI / 180;
-  let n1 = Math.max(2, Math.round(n * 0.4)), n2 = n - n1;
-  if (n2 > 2 && n1 % 2 === n2 % 2) { n1++; n2--; }
-  const out = [];
-  for (const [rx, ry, k, a0, a1] of [[half * 0.6, 108, n1, 30, 150], [half, 206, n2, 10, 170]]) {
-    for (let i = 0; i < k; i++) {
-      const t = (k > 1 ? a0 + (a1 - a0) * i / (k - 1) : 90) * DEG;
-      out.push([Math.round(dx + rx * Math.cos(t)), Math.round(ry * Math.sin(t) + 14)]);
+function ringsAround(n, cx, cy, box) {
+  const DEG = Math.PI / 180, GAP = 68, EDGE = 32, out = [];
+  const span = (R) => {
+    const ok = [];
+    for (let t = 0; t < 360; t += 2) { const x = cx + R * Math.cos(t * DEG), y = cy + R * Math.sin(t * DEG); ok.push(x >= box.left + EDGE && x <= box.right - EDGE && y >= box.top + 36 && y <= box.bottom - 34); }
+    if (ok.every(Boolean)) return { a: 90, len: 360, full: true };
+    const N = ok.length; let best = { s: 0, len: 0 }, st = -1;
+    for (let i = 0; i < 2 * N; i++) {
+      const v = ok[i % N] && i - (st < 0 ? i : st) < N;
+      if (v && st < 0) st = i;
+      if ((!v || i === 2 * N - 1) && st >= 0) { if (i - st > best.len) best = { s: st, len: i - st }; st = -1; }
     }
+    return { a: best.s * 2, len: best.len * 2, full: false };
+  };
+  let left = n;
+  for (const R of [92, 162, 232, 302]) {
+    if (!left) break;
+    const sp = span(R), cap = sp.full ? Math.floor(2 * Math.PI * R / GAP) : Math.floor(sp.len * DEG * R / GAP) + (sp.len > 0 ? 1 : 0);
+    if (!cap) continue;
+    const want = left <= cap ? left : Math.min(cap, Math.ceil(left / 2));
+    const k = R === 302 ? Math.min(cap, left) : want;
+    for (let i = 0; i < k; i++) {
+      const t = (sp.full ? 90 + 360 * i / k : k === 1 ? sp.a + sp.len / 2 : sp.a + sp.len * (i + 0.5) / k) * DEG;
+      out.push([Math.round(R * Math.cos(t)), Math.round(R * Math.sin(t))]);
+    }
+    left -= k;
   }
-  return Object.assign(out, { rings: 2 });
+  return out;
 }
 function catArc(m) {
   if (!m.arc) return '';
   const c = catOf(m.arc), col = CATS.indexOf(c), cols = CATS.length;
-  const gr = app.querySelector('.ed-cats')?.getBoundingClientRect(), gridW = gr?.width || Math.min(innerWidth, 520) - 54, EDGE = 26;
+  const gr = app.querySelector('.ed-cats')?.getBoundingClientRect(), gridW = gr?.width || Math.min(innerWidth, 520) - 54;
   const cxv = (gr?.left ?? 27) + (col + 0.5) * gridW / cols;
-  const room = Math.max(260, innerHeight - (gr?.bottom ?? 300) - 40);
-  const one = arcSpots(c.s.length, EDGE - cxv, innerWidth - EDGE - cxv, room);
-  const spots = one && one.rings === 1 ? one : bigArcs(c.s.length, innerWidth / 2 - cxv, innerWidth);
+  const card = app.querySelector('.modal .card')?.getBoundingClientRect() ?? { left: 0, right: innerWidth, top: 0, bottom: innerHeight };
+  const tile = app.querySelector(`.ed-cat[data-v="${c.k}"] .tile`)?.getBoundingClientRect();
+  const cyv = tile ? tile.top + tile.height / 2 : (gr?.top ?? 300) + 22, cxc = tile ? tile.left + tile.width / 2 : cxv;
+  const spots = ringsAround(c.s.length, cxc, cyv, { left: Math.max(card.left, 0), right: Math.min(card.right, innerWidth), top: Math.max(card.top, 0), bottom: Math.min(card.bottom, innerHeight) });
   const bubbles = c.s.slice(0, spots.length).map((x, k) => {
     const [px, py] = spots[k];
     return `<button class="ed-arc-b${m.sub === x.k ? ' on' : ''}" data-act="sub" data-v="${x.k}" style="--x:${px}px;--y:${py}px;--d:${k * 28}ms"><span class="tile" style="background:${c.c}">${svg(x.i ?? c.i)}</span><span>${h(x.n)}</span></button>`;
