@@ -97,7 +97,7 @@ function homeView() {
     <div class="stack">
       <div class="card cc tr-hero tr-hero-home"><div class="deco"><i></i><i></i><b></b><b></b></div>
         <div class="between"><div><div class="muted small">旅行共同账本</div><div class="big">${S.trips.length} 个账本</div>
-          <div class="muted small" style="margin-top:6px">共 ${all} 笔账单</div></div>${planetSvg(PLANET_BRAND, { px: 72, cls: 'planet' })}</div></div>
+          <div class="muted small" style="margin-top:6px">共 ${all} 笔账单</div></div>${tripLogo(72, 'planet')}</div></div>
       <div class="home-acts"><button class="btn primary" data-act="new-trip">＋ 新建账本</button><button class="btn" data-act="join-num">输入编号加入</button></div>
       ${myPending()}
       ${list || `<div class="card empty">${planetSvg('earth', { px: 64, mood: 0 })}<p class="muted">暂无旅行账本。新建账本后，可邀请同行成员共同记账。</p>
@@ -203,6 +203,8 @@ function reqsForm() {
     : '<p class="muted">暂无待审批的申请。</p>'}
     <p class="muted small" style="margin:0">同意后，对方以所填名称加入本账本，可查看与记录全部账单。</p>`;
 }
+const PLANE = 'M12 2c.8 0 1.3.9 1.3 2v5.2l7.7 4.6v2l-7.7-2.3v4.6l2.2 1.6V21L12 20.1 8.5 21v-1.3l2.2-1.6v-4.6L3 15.8v-2l7.7-4.6V4c0-1.1.5-2 1.3-2z';
+const tripLogo = (px, cls = '') => `<span class="trip-logo ${cls}" style="--s:${px}px">${planetSvg(PLANET_BRAND, { px })}<svg class="tl-trail" viewBox="0 0 100 100" aria-hidden="true"><path d="M6 64 A46 46 0 0 1 74 10"/></svg><svg class="tl-plane" viewBox="0 0 24 24" aria-hidden="true"><path d="${PLANE}"/></svg></span>`;
 const INVITE_ICON = '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M19 8v6M16 11h6"/>';
 const CLOUD_ICON = '<path d="M7 18a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.4 1.6A3.8 3.8 0 0 1 17.5 18z"/>';
 const syncBtn = () => `<button class="round ico sync" data-s="${C.state}" data-act="account" title="${h(syncLabel())}" aria-label="账号与同步">${svg(CLOUD_ICON)}<i></i></button>`;
@@ -315,7 +317,7 @@ function gateView() {
   const go = g.sent && !logged ? (inv ? '已激活，登录并加入' : '已激活，登录')
     : inv ? (logged ? '加入账本' : g.mode === 'signup' ? '注册并加入' : '登录并加入') : g.mode === 'signup' ? '注册' : '登录';
   return `<div class="wrap tr gate">
-    <div class="gate-brand">${planetSvg(PLANET_BRAND, { px: 80 })}<h1>行星旅行记账</h1><p class="muted">多人共同记账，旅行结束一键结算</p></div>
+    <div class="gate-brand">${tripLogo(80)}<h1>行星旅行记账</h1><p class="muted">多人共同记账，旅行结束一键结算</p></div>
     ${inv ? `<div class="card cc gate-inv" style="--cc:${(planetByKey(p?.planet) ?? PLANET_BRAND).shade}">${p ? `${planetSvg(p.planet, { px: 56 })}<div class="main">
       <div class="muted small">${h(inv.by || '朋友')} 邀请你加入</div><div class="title">${h(p.name)}</div><div class="muted small">${names.length} 人 · ${p.items} 笔账单</div></div>` : '<div class="muted">正在读取邀请信息…</div>'}</div>` : ''}
     <div class="card stack gate-form">${joinFields}${authFields}
