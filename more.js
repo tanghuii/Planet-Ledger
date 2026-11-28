@@ -169,7 +169,7 @@ function detailView() {
   return `<div class="pg dt" role="region" aria-label="${tr('账单详情', 'Entry details')}">${pgBar(tr('账单详情', 'Entry details'), { back: ['close-view-btn'] })}
     <div class="dt-body">
     <div class="card cc hero" style="--cc:${tint}">
-      <div class="halo">${transfer ? accountTile(to) : iconTile(leaf?.icon ?? 'tag')}</div>
+      <div class="halo">${transfer ? accountTile(to) : catTile(leaf)}</div>
       <div class="muted" style="font-weight:600">${title}</div>
       <div class="big amt ${t.kind === KIND.INCOME ? 'in' : t.kind === KIND.EXPENSE ? 'out' : ''}">${t.kind === KIND.INCOME ? '+' : t.kind === KIND.EXPENSE ? '-' : ''}${foreign ? money(t.origCents, t.currency) : money(t.amountCents)}</div>
       ${foreign ? `<div class="muted small">≈ ${money(t.amountCents)}</div>` : ''}${offset > 0 ? `<div class="muted small">${tr(`抵扣 ${money(offset)} 后实际 ${money(L.net(t))}`, `Net ${money(L.net(t))} after ${money(offset)} offset`)}</div>` : ''}

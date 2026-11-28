@@ -503,13 +503,19 @@ function payForm(m) {
     <div class="acts"><button class="btn danger" data-act="del">删除</button><button class="btn" data-act="close">取消</button><button class="btn primary" data-act="save-pay">保存</button></div>`;
 }
 
+function destTiles(m) {
+  const q = (m.destQ ?? '').trim().toLowerCase(), sel = m.dest ?? [];
+  const list = [...sel, ...DESTS.map(([c]) => c).filter((c) => !sel.includes(c))].filter((c) => !q || destName(c).includes(q) || c.toLowerCase().includes(q));
+  return list.map((c) => `<button class="dest-tile ${sel.includes(c) ? 'on' : ''}" data-act="dest" data-v="${c}">${destFlag(c)}<span>${h(destName(c))}</span></button>`).join('') || '<p class="muted small" style="grid-column:1/-1;margin:6px 0">没有匹配的国家或地区</p>';
+}
 function tripForm(m) {
   const t = m.id && trip();
   return `${head(m.id ? '账本设置' : '新建账本')}
     ${t?.cloud?.num ? `<div class="num-line"><span class="muted small">账本编号</span><b class="num">${h(t.cloud.num)}</b></div>` : ''}
     <label class="f">旅行名称<input data-f="name" placeholder="例如：2026 冰岛环岛" value="${h(m.name)}" maxlength="30"></label>
-    <div><span class="lbl">目的地<span class="muted small">（可多选）</span></span>
-      <div class="chips dest-chips">${[...(m.dest ?? []), ...DESTS.map(([c]) => c).filter((c) => !(m.dest ?? []).includes(c))].map((c) => `<button class="chip plain ${(m.dest ?? []).includes(c) ? 'on' : ''}" data-act="dest" data-v="${c}">${destFlag(c)} ${h(destName(c))}</button>`).join('')}</div></div>
+    <div><div class="between" style="margin-bottom:6px"><span class="lbl" style="margin:0">目的地<span class="muted small">（可多选）</span></span>${(m.dest ?? []).length ? `<span class="dest-picked">${m.dest.map(destFlag).join('')}</span>` : ''}</div>
+      <input class="dest-q" data-f="destQ" placeholder="搜索国家或地区" value="${h(m.destQ ?? '')}" autocomplete="off">
+      <div class="dest-grid">${destTiles(m)}</div></div>
     <div><span class="lbl">星球</span><div class="planet-pick">${PLANETS.map((p) => `<button class="${m.planet === p.key ? 'on' : ''}" data-act="planet" data-v="${p.key}" aria-label="${p.zh}">${planetSvg(p, { px: 34, spin: false })}</button>`).join('')}</div></div>
     <label class="f">主币种（统计与结算以此为准，记账时可另选币种）<select data-f="cur" data-touch="1">${CURS.map((c) => `<option ${m.cur === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
     <div><span class="lbl">多币种结算方式</span><div class="seg"><button class="${m.settle !== 'each' ? 'on' : ''}" data-act="tsettle" data-v="base">按主币种折算</button><button class="${m.settle === 'each' ? 'on' : ''}" data-act="tsettle" data-v="each">分币种结算</button></div></div>
@@ -843,6 +849,7 @@ app.addEventListener('input', (e) => {
   if (f === 'amt') m.amt[e.target.dataset.i] = e.target.value;
   else if (f === 'mname') m.members[+e.target.dataset.i].name = e.target.value;
   else if (f === 'cur' && m.type === 'trip') { m.cur = e.target.value; m.curTouched = true; }
+  if (f === 'destQ' && m.type === 'trip') { const g = app.querySelector('.dest-grid'); if (g) g.innerHTML = destTiles(m); }
   else m[f] = e.target.value;
   if (m.type === 'exp' && (f === 'amount' || f === 'amt')) document.getElementById('hint').innerHTML = hint(m);
   if (m.type === 'exp' && f === 'rate') m.rateManual = true;

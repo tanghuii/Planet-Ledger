@@ -210,78 +210,73 @@ function edCats(e) {
   const leafId = ok && chosen.parentId && top && chosen.parentId === top.id ? chosen.id : top?.id ?? 0;
   return { tops, top, leafId, subs: top ? cats.filter((c) => c.parentId === top.id) : [] };
 }
-/**
- * 点一个一级分类，它的子分类从这个图标周围弹出来，排成一道圆弧（和 App 一样）：点哪个选哪个，点别处收起。
- * 圆弧朝哪边开、每圈放几个，按图标在第几行第几列算：上两行往下开，其余往上开；靠边的列往里偏，保证都在屏幕里。
- * 一圈放不下就再往外加一圈。位置用 --x / --y（相对图标中心的像素）交给 CSS，弹出的动画也在 CSS 里（.ed-arc）。
- */
 /** 分类格排几列：够宽（一格不小于 44 像素，放得下四个字的名字）就排 7 列，很窄的屏幕排 6 列。CSS 用同一个数（.ed-cats 的 --cols）。 */
 const edSheetW = () => Math.min(window.innerWidth || 390, 520);
 const edCols = () => (edSheetW() >= 350 ? 7 : 6);
 /**
- * 子分类弹出来的位置：以一级分类的图标为圆心，朝一边（far：下或上）排成弧。
- * 每个位置都要整个落在屏幕里（左右留边 EDGE，朝外不超过 room，往回不超过 14 像素）——之前只管了左右，往回翘的那个会被上面切掉。
- * 一圈（半径不超过 102）放不下就分成里外两圈——最多两圈：两圈还放不下就把两圈一起往外放大（不再往里面多塞一圈，三圈挤在一起很乱）。
- * 返回 [[x, y], …]，y 是朝 far 方向的距离。
+ * 点一个一级分类，它的子分类从这个图标周围弹出来，排在一段半圆弧上（和 App 的 EditArc.kt 一个算法）：
+ * 圆心是这个图标的中心；只画一段 180° 的弧，子分类再多也只把半径放大，不加第二圈，可以盖住备注、相邻的分类。
+ * 弧朝哪边开看图标在记账弹窗里的位置（edArcSide）。位置用 --x / --y（相对图标中心的像素）交给 CSS，弹出的动画也在 CSS 里（.ed-arc）。
  */
-function edArcSpots(n, xmin, xmax, room) {
-  const GAP = 60, DEG = Math.PI / 180;
-  const ring = (R) => {
-    // 这一圈上能放的最长的一段角度（0° 朝右，90° 朝外），一度一度地扫
-    let best = null, from = null;
-    for (let t = -12; t <= 193; t++) {
-      const x = R * Math.cos(t * DEG), y = R * Math.sin(t * DEG), ok = t <= 192 && x >= xmin && x <= xmax && y >= -14 && y <= room;
-      if (ok && from == null) from = t;
-      if (!ok && from != null) { if (!best || t - 1 - from > best[1] - best[0]) best = [from, t - 1]; from = null; }
-    }
-    const step = 2 * Math.asin(Math.min(1, GAP / 2 / R)) / DEG;
-    return { R, a: best?.[0] ?? 90, b: best?.[1] ?? 90, step, cap: best ? Math.floor((best[1] - best[0]) / step + 0.001) + 1 : 0 };
-  };
-  let rings = [];
-  for (let R = 78; R <= 102 && !rings.length; R += 6) { const r = ring(R); if (r.cap >= n) rings = [{ ...r, n }]; }
-  if (!rings.length) {
-    // 两圈：里圈从 78 起，放不下就两圈一起往外挪，直到放得下
-    for (let R = 78; R <= 420 && !rings.length; R += 12) {
-      const a = ring(R), b = ring(R + 66);
-      if (a.cap + b.cap >= n && b.cap) rings = [{ ...a, n: 0 }, { ...b, n: 0 }];
-    }
-    if (!rings.length) return null;
-    // 按各圈放得下的数目摊开（6 个、里圈放得下 4 个外圈 6 个 → 里 3 外 3），零头给里圈（离手指近）
-    let left = n, caps = rings[0].cap + rings[1].cap;
-    for (const r of rings) { r.n = Math.min(r.cap, left, Math.ceil(left * r.cap / caps)); left -= r.n; caps -= r.cap; }
-    rings = rings.filter((r) => r.n);
+/** 弧朝哪边：图标在弹窗左 1/3 → 右边「)」，右 1/3 → 左边「(」，中间 1/3 → 在上半部分往下「U」、在下半部分往上「∩」。box 是弹窗看得见的那块。 */
+function edArcSide(cx, cy, box) {
+  const fx = (cx - box.left) / Math.max(1, box.right - box.left);
+  return fx < 1 / 3 ? 'right' : fx > 2 / 3 ? 'left' : cy < (box.top + box.bottom) / 2 ? 'down' : 'up';
+}
+/**
+ * n 个子分类在 side 那边的半圆弧上的位置（相对圆心的 [x, y]，y 朝下）：两端各一个、中间等分，只有一个就放正中。
+ * 半径保证相邻两个隔开约 66 像素：R = max(84, 66 × (n − 1) / π)。顺序：左右两边的弧从上到下，上下的弧从左到右。
+ */
+function edArcSpots(n, side) {
+  const DEG = Math.PI / 180, GAP = 66, SPAN = 180;
+  const base = { right: 0, down: 90, left: 180, up: 270 }[side] ?? 90;
+  const R = Math.max(84, n > 1 ? GAP * (n - 1) / (SPAN * DEG) : 84);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const f = n > 1 ? i / (n - 1) : 0.5;
+    // 右边：-90°（上）→ 90°（下）；左边：270°（上）→ 90°（下）；下面：180°（左）→ 0°（右）；上面：180°（左）→ 360°（右）
+    const t = (side === 'right' || side === 'up' ? base - SPAN / 2 + f * SPAN : base + SPAN / 2 - f * SPAN) * DEG;
+    out.push([Math.round(R * Math.cos(t)), Math.round(R * Math.sin(t))]);
   }
-  const spots = [];
-  // 居中排；地方宽裕就比最小间距松一点。分成几圈时各圈张开的角度尽量一样大（外圈跟着里圈张开），看上去才是同心的扇面
-  const ext = Math.max(...rings.map((r) => Math.min((r.n - 1) * r.step * 1.22, r.b - r.a)));
-  for (const r of rings) {
-    const gap = r.n > 1 ? Math.min(Math.max(r.step * 1.22, ext / (r.n - 1)), (r.b - r.a) / (r.n - 1)) : 0, start = (r.a + r.b) / 2 - (r.n - 1) * gap / 2;
-    // 从左到右：角度从大到小
-    for (let k = r.n - 1; k >= 0; k--) { const t = (start + k * gap) * DEG; spots.push([Math.round(r.R * Math.cos(t)), Math.round(r.R * Math.sin(t))]); }
-  }
-  return Object.assign(spots, { rings: rings.length });
+  return out;
 }
 function edArc(e, tops, top, subs, leafId) {
   if (!top || e._arc !== top.id || !subs.length) return '';
-  const cols = edCols(), i = tops.indexOf(top), col = i % cols, row = Math.floor(i / cols), rows = Math.ceil(tops.length / cols);
-  const W = edSheetW(), H = window.innerHeight || 720, gridW = W - 40, cx = 20 + (col + 0.5) * gridW / cols, EDGE = 36;
-  // 圆心在分类格里的高度（和 CSS 的 --ch 一个算法），以及朝下、朝上各有多少地方：
-  // 朝下可以盖到选项、备注和键盘上（整页都压暗了），留出标签的高度；朝上最多盖到金额那一栏
-  const ch = H <= 700 ? 47 : Math.min(56, Math.max(50, H * 0.064)), cy = row * (ch + 2) + (H <= 700 ? 18 : ch / 2 - 6);
-  const roomDown = Math.max(150, H - 262 - cy - 48), roomUp = cy + 62;
-  // 最下面一行先试往上开，其余往下开；哪边圈数少用哪边，都放不下就往下开、不限距离
-  const upFirst = rows >= 2 && row === rows - 1;
-  const dn = edArcSpots(subs.length, EDGE - cx, W - EDGE - cx, roomDown), up = edArcSpots(subs.length, EDGE - cx, W - EDGE - cx, roomUp);
-  const down = dn && up ? (dn.rings !== up.rings ? dn.rings < up.rings : !upFirst) : !up;
-  const spots = (down ? dn : up) ?? edArcSpots(subs.length, EDGE - cx, W - EDGE - cx, 9999) ?? [];
-  if (!down) for (const p of spots) p[1] = -p[1];
-  const bubbles = subs.slice(0, spots.length).map((c, k) => {
+  const cols = edCols(), i = tops.indexOf(top), col = i % cols, row = Math.floor(i / cols);
+  // 先按第几列估一个朝向（上次量过就用量到的），画出来以后 edArcPlace 再按实际位置量一次、不对就改
+  const fx = (col + 0.5) / cols, side = e._arcSide?.[top.id] ?? (fx < 1 / 3 ? 'right' : fx > 2 / 3 ? 'left' : 'down');
+  const spots = edArcSpots(subs.length, side);
+  const bubbles = subs.map((c, k) => {
     const [x, y] = spots[k];
-    return `<button class="ed-arc-b${c.id === leafId ? ' on' : ''}" data-act="ed-sub" data-v="${c.id}" style="--x:${x}px;--y:${y}px;--d:${k * 28}ms">${iconTile(c.icon ?? top.icon ?? 'tag')}<span>${h(edCatName(c))}</span></button>`;
+    return `<button class="ed-arc-b${c.id === leafId ? ' on' : ''}" data-act="ed-sub" data-v="${c.id}" style="--x:${x}px;--y:${y}px;--d:${k * 28}ms">${catTile(c)}<span>${h(edCatName(c))}</span></button>`;
   }).join('');
-  return `<div class="ed-arc" style="--cx:${((col + 0.5) / cols * 100).toFixed(2)}%;--row:${row}">
+  return `<div class="ed-arc" data-side="${side}" style="--cx:${((col + 0.5) / cols * 100).toFixed(2)}%;--row:${row}">
     <button class="ed-arc-bg" data-act="ed-arc-x" aria-label="${tr('收起', 'Close')}"></button>
     <span class="ed-arc-c">${iconTile(top.icon ?? 'tag')}</span>${bubbles}</div>`;
+}
+/**
+ * 画完以后量一下：圆心 = 点的那个一级分类图标的中心，弹窗看得见的那块 = 记账弹窗和屏幕的交集。
+ * 朝向和估的不一样就把子分类挪到对的位置（同步改，还没画到屏幕上，看不出来）；记下来，下次打开直接画对。
+ * 小程序里要先让页面量一下（异步），量完再改。
+ */
+function edArcPlace() {
+  const arc = document.querySelector('.ed-arc'), e = state.editing;
+  if (!arc || !e) return;
+  const tile = document.querySelector('.ed-cat.on .tile'), sheet = arc.closest('.ed-sheet');
+  if (!tile || !sheet) return;
+  const place = () => {
+    if (!arc.isConnected) return;
+    const t = tile.getBoundingClientRect(), s = sheet.getBoundingClientRect();
+    if (!t.width || !s.width) return;
+    const box = { left: Math.max(0, s.left), right: Math.min(window.innerWidth, s.right), top: Math.max(0, s.top), bottom: Math.min(window.innerHeight, s.bottom) };
+    const side = edArcSide(t.left + t.width / 2, t.top + t.height / 2, box);
+    (e._arcSide ??= {})[e._arc] = side;
+    if (arc.dataset.side === side) return;
+    arc.dataset.side = side;
+    const bs = arc.querySelectorAll('.ed-arc-b'), spots = edArcSpots(bs.length, side);
+    bs.forEach((b, k) => { b.style.setProperty('--x', spots[k][0] + 'px'); b.style.setProperty('--y', spots[k][1] + 'px'); });
+  };
+  if (typeof window.__measure === 'function') window.__measure([tile, sheet]).then(place); else place();
 }
 function edDayName(day) {
   const t = today();
@@ -474,7 +469,7 @@ function editorView() {
     // 选了以后这一格下面的名字换成子分类的名字（前面带个小点，表示它下面还有子分类可选）
     : `<div class="ed-box">${tops.length ? `<div class="ed-cats" style="--cols:${edCols()}">${tops.map((c) => {
         const on = c.id === top?.id, sub = on && leafId !== c.id ? subs.find((x) => x.id === leafId) : null;
-        return `<button class="ed-cat ${on ? 'on' : ''}${sub ? ' sub' : ''}" data-act="ed-cat" data-v="${c.id}">${iconTile(c.icon ?? 'tag')}<span>${h(edCatName(sub ?? c))}</span></button>`;
+        return `<button class="ed-cat ${on ? 'on' : ''}${sub ? ' sub' : ''}" data-act="ed-cat" data-v="${c.id}">${sub ? catTile(sub) : iconTile(c.icon ?? 'tag')}<span>${h(edCatName(sub ?? c))}</span></button>`;
       }).join('')}${edArc(e, tops, top, subs, leafId)}</div>` : `<div class="muted small">${tr('暂无分类', 'No categories yet')}</div>`}</div>`;
   // 可报销的支出、报销收入才问项目和资金来源（已经填了的照样显示）
   const pf = !transfer && (e.kind === KIND.EXPENSE && e.reimburse || e.kind === KIND.INCOME && top?.name === '报销' || e.project || e.fund);
@@ -819,7 +814,7 @@ function txRow(t, L, showDate = false, viewAccount = null) {
   // 多选时前面多一个勾；"row click" 和 data-act="view" 这两段别处（txRowStatic）会替换，不要改写法
   return `<div class="row click ed-tx${state.sel?.has(t.id) ? ' sel-on' : ''}" data-act="view" data-v="${t.id}">
     <span class="ed-check" aria-hidden="true"></span>
-    ${transfer ? accountTile(incoming ? from : to) : iconTile(leaf?.icon ?? 'tag')}
+    ${transfer ? accountTile(incoming ? from : to) : catTile(leaf)}
     <div class="main"><div class="title">${title}${t.kind === KIND.EXPENSE && typeof moodBadge === 'function' ? moodBadge(txScore(t)) : ''}${t.excluded ? `<span class="badge gray">${tr('不计', 'Not counted')}</span>` : ''}${t.reimburse === 1 ? `<span class="badge">${tr('待报销', 'To claim')}</span>` : t.reimburse === 2 ? `<span class="badge gray">${tr('已报销', 'Reimbursed')}</span>` : ''}${t.splitOf > 0 ? `<span class="badge gray">${tr('拆分', 'Split')}</span>` : ''}</div>
       ${details || payer ? `<div class="sub">${payer}${details}</div>` : ''}</div>
     <div class="right"><div class="num ${cls}">${sign}${amount}</div>${extra}</div>

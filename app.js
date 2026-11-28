@@ -63,9 +63,36 @@ function parseCents(text) { const v = Number(String(text).trim().replace(',', '.
 function newId() { return Date.now() * 1024 + Math.floor(Math.random() * 1024); }
 
 function iconKey(name) { const hit = ICON_KEYWORDS.find(([words]) => words.some((w) => name.includes(w))); return hit ? hit[1] : 'tag'; }
-function iconTile(key, cls = '') {
+function iconTile(key, cls = '', bg = '') {
   const def = ICONS[key] ?? ICONS.tag;
-  return `<span class="tile ${cls}" style="background:${def.c}"><svg viewBox="0 0 24 24"><path d="${def.d}"/></svg></span>`;
+  return `<span class="tile ${cls}" style="background:${bg || def.c}"><svg viewBox="0 0 24 24"><path d="${def.d}"/></svg></span>`;
+}
+/**
+ * 子分类的颜色：和大分类同一色系、但两两不同。以大分类主色为准，按子分类在同一大分类下的序号，
+ * 色相偏 ±17°、亮度偏 ±0.1（第一个和最后一个偏得最多，只有一个就不偏）。和 App 的 Icons.kt shade 一个算法。
+ */
+function catShade(hex, i, n) {
+  const r = parseInt(hex.slice(1, 3), 16) / 255, g = parseInt(hex.slice(3, 5), 16) / 255, b = parseInt(hex.slice(5, 7), 16) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  let hh = 0, ss = 0;
+  if (d) { ss = d / (1 - Math.abs(2 * l - 1)); hh = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; hh *= 60; }
+  const f = n > 1 ? i / (n - 1) - 0.5 : 0, H = (hh + f * 34 + 360) % 360, L = Math.min(0.7, Math.max(0.36, l - f * 0.2)), S2 = Math.min(1, ss * (1 - Math.abs(f) * 0.15));
+  const C = (1 - Math.abs(2 * L - 1)) * S2, X = C * (1 - Math.abs((H / 60) % 2 - 1)), m = L - C / 2;
+  const [r1, g1, b1] = H < 60 ? [C, X, 0] : H < 120 ? [X, C, 0] : H < 180 ? [0, C, X] : H < 240 ? [0, X, C] : H < 300 ? [X, 0, C] : [C, 0, X];
+  return '#' + [r1, g1, b1].map((v) => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join('');
+}
+/** 分类的底色：大分类用自己图标的颜色，子分类按 catShade 取同色系里的一个（同一大分类下按排序数第几个）。 */
+function catColor(c) {
+  const all = state.data.category, p = c?.parentId ? all.get(c.parentId) : null;
+  if (!p) return (ICONS[c?.icon] ?? ICONS.tag).c;
+  const subs = [...all.values()].filter((x) => x.parentId === p.id).sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id - b.id);
+  return catShade((ICONS[p.icon] ?? ICONS.tag).c, Math.max(0, subs.findIndex((x) => x.id === c.id)), subs.length);
+}
+/** 分类的图标：子分类没有自己的图标就用大分类的，颜色见 catColor。 */
+function catTile(c, cls = '') {
+  if (!c) return iconTile('tag', cls);
+  const p = c.parentId ? state.data.category.get(c.parentId) : null;
+  return p ? iconTile(c.icon ?? p.icon ?? 'tag', cls, catColor(c)) : iconTile(c.icon ?? 'tag', cls);
 }
 /** 品牌底色和前景色（和手机端 BankLogos.kt 一致），按 logo 名查。 */
 const BRAND_COLORS = {
@@ -581,6 +608,8 @@ function hmAfter() {
     }
     hm.nav = i;
   }
+  // 记账页的子分类圆弧：画完量一下朝向（editor.js）
+  if (typeof edArcPlace === 'function') edArcPlace();
 }
 
 // ---- 汇总卡片左右滑（本月收支 / 预算 / 净资产）：CSS 负责吸附，这里只管小圆点和卡片高度跟着当前页
