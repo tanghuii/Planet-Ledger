@@ -1,0 +1,130 @@
+'use strict';
+
+const CAT_MATCH = {
+  food: ['餐饮', '美食', '吃饭', '饮食'], move: ['交通', '出行', '旅行', '旅游'], stay: ['住宿', '酒店', '旅行', '旅游'],
+  fun: ['门票', '娱乐', '休闲', '旅行', '旅游'], shop: ['购物'], other: ['旅行', '旅游', '其他'],
+};
+const LINK_BASE = 8e15;
+
+function linkId(tid, iid) {
+  let a = 0x811c9dc5, b = 0x01000193;
+  for (const ch of `${tid}|${iid}`) {
+    const c = ch.codePointAt(0);
+    a = Math.imul(a ^ c, 16777619) >>> 0;
+    b = Math.imul(b ^ c, 2246822519) >>> 0;
+  }
+  return LINK_BASE + ((a * 2 ** 20 + (b >>> 12)) % 1e15);
+}
+const epochDayOf = (iso) => { const [y, m, d] = iso.split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / 864e5); };
+
+async function loadLedgerData() {
+  const rows = await api('GET', '/rest/v1/records?select=kind,id,data&kind=in.(ledger,account,category,setting)&deleted=is.false&limit=5000');
+  const by = (k) => rows.filter((r) => r.kind === k).map((r) => ({ ...r.data, id: r.id }));
+  const home = by('setting').find((s) => s.key === 'home')?.value || 'EUR';
+  const ledgers = by('ledger').sort((a, b) => a.id - b.id);
+  const accounts = by('account').filter((a) => !a.archived).sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id - b.id);
+  const cats = by('category').filter((c) => !c.isIncome);
+  return { home, ledgers: ledgers.length ? ledgers : [{ id: 1, name: '默认账本' }], accounts, cats };
+}
+
+function pickCategory(cats, key) {
+  const leafOf = (c) => cats.find((x) => x.parentId === c.id && x.name === c.name) ?? cats.find((x) => x.parentId === c.id) ?? c;
+  for (const n of CAT_MATCH[key] ?? CAT_MATCH.other) {
+    const c = cats.find((x) => x.name === n);
+    if (c) return leafOf(c).id;
+  }
+  const any = cats.find((x) => x.name === '其他') ?? cats.find((x) => !cats.some((y) => y.parentId === x.id));
+  return any?.id ?? 0;
+}
+
+const rateCache = {};
+async function ratesOn(iso) {
+  if (!rateCache[iso]) {
+    rateCache[iso] = fetch(`https://api.frankfurter.dev/v1/${iso}?base=EUR`).then((r) => (r.ok ? r.json() : Promise.reject(new Error('rates'))))
+      .then((j) => ({ ...j.rates, EUR: 1 }));
+  }
+  return rateCache[iso];
+}
+async function toHome(cents, cur, home, iso) {
+  if (cur === home) return cents;
+  const r = await ratesOn(iso > today() ? today() : iso);
+  if (!r[cur] || !r[home]) throw new Error(`暂无 ${cur} 汇率，无法折算。`);
+  return Math.round(cents * r[home] / r[cur]);
+}
+
+function myItems(t, mid) {
+  return exps(t).map((x) => ({ x, cents: shares(x)[mid] ?? 0 })).filter((r) => r.cents > 0);
+}
+
+async function pushToLedger(t, mid, ledgerId, accountId, data) {
+  const mine = myItems(t, mid), ids = mine.map((r) => linkId(t.id, r.x.id));
+  const me = C.session.user, before = t.linked?.[me] ?? [];
+  const all = [...new Set([...exps(t).map((x) => x.id), ...before])].map((iid) => linkId(t.id, iid));
+  const existing = new Map();
+  for (let i = 0; i < all.length; i += 100) {
+    const part = all.slice(i, i + 100);
+    for (const r of await api('GET', `/rest/v1/records?select=id,data,deleted&kind=eq.tx&id=in.(${part.join(',')})`)) existing.set(Number(r.id), r);
+  }
+  const rows = [];
+  for (const { x, cents } of mine) {
+    const id = linkId(t.id, x.id), old = existing.get(id), keep = old && !old.deleted ? old.data : null;
+    const foreign = t.cur !== data.home;
+    const payer = mname(t, x.payer), who = x.payer === mid ? '本人付款' : `${payer} 付款`;
+    rows.push({ user_id: C.session.user, kind: 'tx', id, deleted: false, data: {
+      id, kind: 0, amountCents: await toHome(cents, t.cur, data.home, x.date),
+      categoryId: keep?.categoryId ?? pickCategory(data.cats, x.cat), accountId: keep?.accountId ?? accountId, toAccountId: 0,
+      ledgerId: keep?.ledgerId ?? ledgerId, date: epochDayOf(x.date),
+      note: `${x.title || catOf(x.cat).n}（${who}）`, tags: keep?.tags ?? '', reimburse: 0, createdAt: keep?.createdAt ?? Date.now(),
+      currency: foreign ? t.cur : '', origCents: foreign ? cents : 0, excluded: false, offsetOf: 0, offsetParts: '',
+      project: keep?.project ?? t.name, fund: keep?.fund ?? '',
+    } });
+  }
+  const live = new Set(ids);
+  for (const [id, r] of existing) if (!live.has(id) && !r.deleted) rows.push({ user_id: C.session.user, kind: 'tx', id, deleted: true, data: {} });
+  for (let i = 0; i < rows.length; i += 200) {
+    await api('POST', '/rest/v1/records?on_conflict=user_id,kind,id', rows.slice(i, i + 200), { prefer: 'resolution=merge-duplicates,return=minimal' });
+  }
+  t.linked = { ...(t.linked ?? {}), [me]: mine.map((r) => r.x.id) };
+  touch(t);
+  return { updated: mine.length, removed: rows.filter((r) => r.deleted).length };
+}
+
+function linkForm(m) {
+  const t = trip(), me = m.mid, mine = me ? myItems(t, me) : [], sum = mine.reduce((s, r) => s + r.cents, 0), d = m.data;
+  const members = `<div><span class="lbl">本人</span><div class="chips">${t.members.map((p) => `<button class="chip ${me === p.id ? 'on' : ''}" data-act="link-me" data-v="${p.id}">${avatar(t, p.id)}${h(p.name)}</button>`).join('')}</div></div>`;
+  const body = !d ? `<p class="muted">${m.error ? `<span class="out">${h(m.error)}</span>` : '正在读取行星记账数据…'}</p>` : `
+    <label class="f">记入账本<select data-f="ledger">${d.ledgers.map((l) => `<option value="${l.id}" ${+m.ledger === l.id ? 'selected' : ''}>${h(l.name)}</option>`).join('')}</select></label>
+    <label class="f">支付账户<select data-f="account">${d.accounts.map((a) => `<option value="${a.id}" ${+m.account === a.id ? 'selected' : ''}>${h(a.name)}${a.currency ? ` · ${h(a.currency)}` : ''}</option>`).join('')}</select></label>
+    <div class="link-sum">${me ? `本人分摊 <b class="num">${mine.length}</b> 笔，合计 <b class="num">${money(sum, t.cur)}</b>${t.cur !== d.home ? `<span class="muted small">，将按当日汇率折算为 ${h(d.home)}</span>` : ''}` : '<span class="amber">请先选择本人。</span>'}</div>
+    <p class="muted small" style="margin:0">仅记录本人分摊的支出，项目记为「${h(t.name)}」。重复同步时按最新金额更新，不会重复记账；在行星记账中修改过的分类与账户将保留。</p>`;
+  return `${head('同步到行星记账')}${members}${body}
+    <div class="err" id="err"></div>
+    <div class="acts"><button class="btn" data-act="close">取消</button><button class="btn primary" data-act="link-go" ${d && me && mine.length ? '' : 'disabled'}>同步</button></div>`;
+}
+
+async function openLink(t) {
+  S.m = { type: 'link', mid: t.members.find(isMe)?.id ?? null, data: null };
+  render();
+  try {
+    const d = await loadLedgerData();
+    if (S.m?.type !== 'link') return;
+    const pref = ls.get('trip.linkTo', {});
+    S.m.data = d;
+    S.m.ledger = d.ledgers.some((l) => l.id === pref.ledger) ? pref.ledger : (ls.get('hl.ledger', 0) || d.ledgers[0].id);
+    const homeAcc = d.accounts.filter((a) => !a.currency || a.currency === d.home);
+    S.m.account = d.accounts.some((a) => a.id === pref.account) ? pref.account : (homeAcc[0] ?? d.accounts[0])?.id ?? 0;
+  } catch (e) { if (S.m?.type === 'link') S.m.error = e.message; }
+  render();
+}
+
+async function runLink(t, el) {
+  const m = S.m;
+  if (!t.members.find(isMe) || t.members.find(isMe).id !== m.mid) claimMember(t.id, mname(t, m.mid), t.members.find((p) => p.id === m.mid)?.planet);
+  el.disabled = true; el.textContent = '正在同步…';
+  try {
+    const r = await pushToLedger(t, m.mid, +m.ledger, +m.account, m.data);
+    ls.set('trip.linkTo', { ledger: +m.ledger, account: +m.account });
+    S.m = null; render();
+    toast(`已同步 ${r.updated} 笔至行星记账${r.removed ? `，移除 ${r.removed} 笔` : ''}`);
+  } catch (e) { el.disabled = false; el.textContent = '同步'; err(e.message); }
+}

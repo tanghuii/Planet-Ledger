@@ -124,3 +124,13 @@
 .gate-inv .title { font-size: 19px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gate-form { padding: 18px; }
 .gate-go { width: 100%; padding: 12px; font-size: 16px; }
+.app-link { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--text); padding: 12px 16px 12px 12px; }
+.app-link .main { flex: 1; min-width: 0; }
+.app-link .title { font-weight: 600; }
+.app-link .sub { font-size: 12px; color: var(--muted); }
+.app-link .go { font-size: 22px; color: var(--muted); }
+.to-ledger { width: 100%; margin-top: 10px; display: flex; align-items: center; gap: 12px; padding: 10px 16px 10px 12px; text-align: left; color: var(--text); font: inherit; }
+.to-ledger .txt { flex: 1; min-width: 0; display: grid; }
+.to-ledger small { color: var(--muted); font-size: 12px; }
+.to-ledger .go { font-size: 22px; color: var(--muted); }
+.link-sum { font-size: 14px; }

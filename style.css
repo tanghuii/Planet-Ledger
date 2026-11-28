@@ -687,3 +687,5 @@ button.rb-note { cursor: pointer; }
 .pj-bar { height: 6px; border-radius: 99px; background: color-mix(in srgb, var(--muted) 18%, transparent); overflow: hidden; }
 .pj-bar i { display: block; height: 100%; border-radius: 99px; background: var(--primary); } .pj-bar i.over { background: var(--expense); }
 .cc .pj-budget b:not(.out), .cc .pj-badd { color: #fff; } .cc .pj-bar { background: rgba(255, 255, 255, .22); } .cc .pj-bar i:not(.over) { background: #fff; }
+.trip-entry { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 12px 14px; text-decoration: none; color: var(--text); text-align: left; }
+.trip-entry > div { flex: 1; min-width: 0; }

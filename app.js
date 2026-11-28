@@ -695,10 +695,11 @@ function meView() {
     MOD.pages.mood && { icon: 'heart', name: tr('支出心情', 'Spending mood'), v: 'mood' },
     MOD.pages.monthly && { icon: 'receipt', name: tr('月度账单', 'Monthly bill'), v: 'monthly' },
     { icon: 'upload', name: tr('导出', 'Export'), act: 'export' },
+    { icon: 'travel', name: tr('旅行记账', 'Trip split'), href: 'trip/' },
     { icon: 'wrench', name: tr('设置', 'Settings'), v: 'settings' },
   ].filter(Boolean);
   const icon = (it) => `<span class="hm-tw">${iconTile(it.icon)}${Number(it.badge) > 0 ? `<b class="hm-badge">${Number(it.badge) > 99 ? '99+' : Number(it.badge)}</b>` : ''}</span>`;
-  const cell = (it) => it.file
+  const cell = (it) => it.href ? `<a class="hm-cell" href="${it.href}" style="text-decoration:none;color:inherit">${icon(it)}<span class="hm-cl">${h(it.name)}</span></a>` : it.file
     ? `<label class="hm-cell">${icon(it)}<span class="hm-cl">${h(it.name)}</span><input type="file" id="patch-file" accept=".csv,text/csv" hidden></label>`
     : `<button class="hm-cell" data-act="${it.act ?? 'tab'}" data-v="${h(it.v ?? '')}">${icon(it)}<span class="hm-cl">${h(it.name)}</span></button>`;
   return `<div class="grid hm-me">
@@ -973,6 +974,7 @@ function loginView() {
     </div>
     ${IS_ANDROID ? `<a class="btn open-app" href="intent://open#Intent;scheme=huiledger;package=app.jizhang;end">${tr('App 中打开', 'Open in app')}</a>` : ''}
     ${STANDALONE && !IS_ANDROID ? '' : `<a class="btn link plain dl-app" href="download/">${tr('下载 App', 'Get the app')}</a>`}
+    <a class="card click trip-entry" href="trip/">${iconTile('travel')}<div><b>${tr('行星旅行记账', 'Planet Trip Split')}</b><div class="muted small">${tr('多人共同记账，旅行结束一键结算', 'Shared trip expenses, settled in one tap')}</div></div><span class="muted">›</span></a>
   </div></div>`;
 }
 

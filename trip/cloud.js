@@ -6,18 +6,31 @@ const ls = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } },
   set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
-const C = { session: null, state: 'off', msg: '', last: 0, dirty: ls.get('trip.dirty', {}), v: 0, since: ls.get('trip.since', ''), running: null, again: false, t: 0 };
+const C = { session: null, nick: '', state: 'off', msg: '', last: 0, dirty: ls.get('trip.dirty', {}), v: 0, since: ls.get('trip.since', ''), running: null, again: false, t: 0 };
 const enc = encodeURIComponent;
 const persist = () => { ls.set('trip.dirty', C.dirty); ls.set('trip.since', C.since); };
-const meta = (t) => ({ name: t.name, cur: t.cur, planet: t.planet, members: t.members });
+const meta = (t) => ({ name: t.name, cur: t.cur, planet: t.planet, members: t.members, ...(t.linked ? { linked: t.linked } : {}) });
 const isUserAcct = () => (C.session?.email ?? '').endsWith(USER_DOMAIN);
-const myName = () => C.session?.name || (isUserAcct() ? '用户名账号' : C.session?.email ?? '');
-const shortName = () => C.session?.name || (isUserAcct() ? '' : (C.session?.email ?? '').split('@')[0]);
+const myName = () => C.nick || C.session?.name || (isUserAcct() ? '用户名账号' : C.session?.email ?? '');
+const shortName = () => C.nick || C.session?.name || (isUserAcct() ? '' : (C.session?.email ?? '').split('@')[0]);
 
 const loadSession = () => { C.session = ls.get('hl.session', null); };
 function saveSession(o) {
   C.session = { access: o.access_token, refresh: o.refresh_token, expires: Date.now() + (o.expires_in ?? 3600) * 1000, user: o.user.id, email: o.user.email ?? '', name: o.user.user_metadata?.username || '' };
   ls.set('hl.session', C.session);
+}
+const NICK_ID = 14;
+async function loadNick() {
+  try {
+    const [r] = await api('GET', `/rest/v1/records?select=data&kind=eq.setting&id=eq.${NICK_ID}&deleted=is.false`);
+    C.nick = String(r?.data?.value ?? '').trim();
+  } catch (e) {}
+}
+async function setNick(nick) {
+  nick = nick.trim().slice(0, 20);
+  if (!nick || nick === C.nick) return;
+  await api('POST', '/rest/v1/records?on_conflict=user_id,kind,id', [{ user_id: C.session.user, kind: 'setting', id: NICK_ID, deleted: false, data: { id: NICK_ID, key: 'nickname', value: nick } }], { prefer: 'resolution=merge-duplicates,return=minimal' });
+  C.nick = nick;
 }
 
 function bases() {
@@ -32,30 +45,30 @@ async function cfetch(path, init) {
   throw last;
 }
 const ERRS = [
-  [/invalid login/i, '用户名或密码不对'], [/username taken/i, '这个用户名已经被注册了'], [/bad username/i, '用户名 2–20 个字，不能有空格、@ 和 /'],
-  [/weak password|password.*(weak|at least)/i, '密码至少 6 位'], [/trip not found/i, '这本账不存在，或已被删除'], [/not confirmed/i, '邮箱还没验证，先去邮箱点确认链接'],
-  [/rate limit|too many|security purposes/i, '操作太频繁，过几分钟再试'], [/only the owner/i, '只有创建人能删除这本账'],
+  [/invalid login/i, '用户名或密码不正确。'], [/username taken/i, '该用户名已被注册。'], [/bad username/i, '用户名须为 2–20 个字符，且不含空格、@ 和 /。'],
+  [/weak password|password.*(weak|at least)/i, '密码至少 6 位。'], [/trip not found/i, '该账本不存在或已删除。'], [/not confirmed/i, '邮箱尚未验证，请点击邮件中的确认链接。'],
+  [/rate limit|too many|security purposes/i, '操作过于频繁，请几分钟后再试。'], [/only the owner/i, '仅创建人可删除账本。'],
 ];
 async function api(method, path, body, { auth = true, prefer } = {}) {
   const headers = { apikey: CLOUD.key, 'Content-Type': 'application/json', Authorization: `Bearer ${auth ? await token() : CLOUD.key}` };
   if (prefer) headers.Prefer = prefer;
   let r;
   try { r = await cfetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined }); }
-  catch (e) { throw Object.assign(new Error('连不上云端，检查一下网络'), { offline: true }); }
+  catch (e) { throw Object.assign(new Error('无法连接云端，请检查网络。'), { offline: true }); }
   const text = await r.text();
   const j = text ? (() => { try { return JSON.parse(text); } catch (e) { return null; } })() : null;
   if (!r.ok) {
     const msg = j?.msg || j?.error_description || j?.message || text.slice(0, 200);
     const hit = ERRS.find(([re]) => re.test(msg));
     if (hit) throw Object.assign(new Error(hit[1]), { status: r.status });
-    if (r.status === 401 && auth) { signOut(); refresh(); throw new Error('登录过期了，请重新登录'); }
+    if (r.status === 401 && auth) { signOut(); refresh(); throw new Error('登录已失效，请重新登录。'); }
     throw Object.assign(new Error(`云端出错（${r.status}）：${msg}`), { status: r.status });
   }
   return j;
 }
 async function token() {
   let s = C.session;
-  if (!s) throw new Error('还没登录');
+  if (!s) throw new Error('暂未登录。');
   const f = ls.get('hl.session', null);
   if (f?.user === s.user && f.expires > s.expires) C.session = s = f;
   if (Date.now() < s.expires - 60000) return s.access;
@@ -80,7 +93,7 @@ function signOut() {
   forget();
 }
 function forget() {
-  C.session = null; C.state = 'off';
+  C.session = null; C.nick = ''; C.state = 'off';
   S.trips = []; S.tid = null;
   C.dirty = {}; C.since = ''; persist(); ls.set('trip.user', null); save();
 }
@@ -103,6 +116,7 @@ async function afterLogin() {
     for (const c of codes) { try { await api('POST', '/rest/v1/rpc/join_trip', { c }); } catch (e) {} }
   }
   ls.set('trip.user', me); ls.set('trip.seen', true);
+  await loadNick();
   for (const t of S.trips.filter((x) => !x.cloud)) C.dirty[`t|${t.id}`] = ++C.v;
   persist(); save();
   await sync();
@@ -191,7 +205,7 @@ function setState(s, msg = '') {
   for (const el of document.querySelectorAll('.sync')) { el.dataset.s = s; el.title = syncLabel(); }
 }
 function syncLabel() {
-  return { off: '未登录，只存在本机', busy: '同步中…', ok: '已同步', offline: '离线，联网后自动同步', err: '同步出错：' + C.msg }[C.state];
+  return { off: '未登录', busy: '同步中…', ok: '已同步', offline: '离线，联网后自动同步', err: '同步失败：' + C.msg }[C.state];
 }
 function sync() {
   if (!C.session) return Promise.resolve();
