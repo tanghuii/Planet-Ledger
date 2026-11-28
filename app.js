@@ -618,6 +618,7 @@ function hmFold() {
 }
 addEventListener('scroll', () => {
   if (!hm.raf) hm.raf = requestAnimationFrame(hmFold);
+  clearTimeout(hm.moreT); hm.moreT = setTimeout(hmMoreOnScroll, 120);
   // 主货币的下拉是按按钮位置摆的，页面一滚就收起来
   if (state.hmCurMenu) { state.hmCurMenu = false; render(); }
 }, { passive: true });
@@ -863,6 +864,7 @@ MOD.actions.push(async (act, v) => {
   if (!act.startsWith('hm-')) return false;
   switch (act) {
     case 'hm-menu': state.hmMenu = !state.hmMenu; break;
+    case 'hm-more': state.hmLimit = (state.hmLimit || HM_PAGE) + HM_PAGE_MORE; break;
     case 'hm-signout': {
       if (await uiConfirm(tr('退出登录？', 'Sign out?'), { ok: tr('退出', 'Sign out'), danger: true })) signOut();
       return true;
@@ -1025,18 +1027,34 @@ function summaryCard(t) {
 /** 一句话记账的输入条，换成和 App 一样的星星和箭头图标。 */
 const hmQuick = () => quickBar().replace('<span class="spark">✦</span>', `<span class="spark">${hmSvg(ICONS.sparkle.d)}</span>`).replace(/>›<\/button>/, `>${hmSvg(ICONS.forward.d)}</button>`);
 
+/** 明细一次先画多少笔（见 ledgerView）；再往下每次多画 HM_PAGE_MORE 笔。 */
+const HM_PAGE = 80, HM_PAGE_MORE = 120;
+/** 明细滚到接近底部时自动多画一批（不用去点"显示更早的"）。 */
+function hmMoreOnScroll() {
+  if (state.tab !== 'ledger' || state.editing || !app.querySelector('[data-act="hm-more"]')) return;
+  const total = document.documentElement.scrollHeight || 0;
+  if (total && window.scrollY + window.innerHeight > total - 900) { state.hmLimit = (state.hmLimit || HM_PAGE) + HM_PAGE_MORE; render(); }
+}
 function ledgerView() {
   if (state.calendarMode) return calendarView();
   const L = computeLookup(), txs = monthTxs(), totals = L.totals(txs);
   const days = new Map();
   for (const t of txs) { if (!days.has(t.date)) days.set(t.date, []); days.get(t.date).push(t); }
-  const list = [...days.entries()].map(([day, items]) => {
+  // 一个月几百笔时一次全画出来很慢（手机、小程序里尤其明显，每存一笔都要把整张列表重画、重传）：
+  // 先画最近的 HM_PAGE 笔左右（按整天截断），下面一个"显示更早的 N 笔"，滚到底或点它再多画一批。换月份时重新从头算
+  const mkey = `${state.month.y}-${state.month.m}`;
+  if (state.hmLimitKey !== mkey) { state.hmLimitKey = mkey; state.hmLimit = HM_PAGE; }
+  let drawn = 0;
+  const shownDays = [];
+  for (const [day, items] of days) { if (drawn >= state.hmLimit) break; shownDays.push([day, items]); drawn += items.length; }
+  const rest = txs.length - drawn;
+  const list = shownDays.map(([day, items]) => {
     // 每天的进和出分开：退款算在"收"里，不拿去冲当天的支出（和 App 一样）
     const d = L.totals(items), out = d.expense + d.refund, inc = d.income + d.refund;
     const head = [inc > 0 ? `${tr('收', 'In')} ${money(inc)}` : '', out > 0 ? `${tr('支', 'Out')} ${money(out)}` : '',
       d.reimbursable > 0 ? `${tr('可报销', 'Claimable')} ${money(d.reimbursable)}` : '', d.reimbursed > 0 ? `${tr('报销回', 'Reimbursed')} ${money(d.reimbursed)}` : ''].filter(Boolean);
     return `<div class="card"><div class="dayhead"><span>${dayLabel(day)}</span><span class="hm-dh">${head.map((x) => `<span>${x}</span>`).join('')}</span></div>${items.map((t) => txRow(t, L)).join('')}</div>`;
-  }).join('');
+  }).join('') + (rest > 0 ? `<button class="btn hm-more" data-act="hm-more">${tr(`显示更早的 ${rest} 笔`, `Show ${rest} earlier`)}</button>` : '');
   // 预算已经是汇总卡片的第二页，不再单独放一张预算卡
   const extra = MOD.homeCards.map((f) => { try { return f(); } catch (e) { console.warn(e); return ''; } }).filter((x) => x && !x.includes('bud-home')).join('');
   return `<div class="cols hm-home"><div class="grid sticky hm-head">${monthBar({ planet: true })}${summaryCard(totals)}${hmQuick()}${extra}</div>
