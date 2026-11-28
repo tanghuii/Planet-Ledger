@@ -80,7 +80,20 @@ function money(c, cur, sign) {
   return sign && c > 0 ? '+' + s : c < 0 ? '-' + s : s;
 }
 const sym = (cur) => (new Intl.NumberFormat('zh-CN', { style: 'currency', currency: cur }).formatToParts(0).find((p) => p.type === 'currency')?.value ?? cur);
-const initial = (name) => ([...String(name ?? '').trim()][0] ?? '?').toUpperCase();
+const PY_B = '阿八嚓哒妸发旮哈讥咔垃妈拏噢妑七呥仨他屲夕丫帀', PY_L = 'ABCDEFGHJKLMNOPQRSTWXYZ';
+const zhColl = (() => { try { return new Intl.Collator('zh-Hans-CN-u-co-pinyin'); } catch (e) { return null; } })();
+function pyInitial(ch) {
+  if (!zhColl) return '';
+  let i = PY_L.length - 1;
+  while (i >= 0 && zhColl.compare(ch, PY_B[i]) < 0) i--;
+  return i >= 0 ? PY_L[i] : '';
+}
+function initial(name) {
+  const s = String(name ?? '').trim(), cjk = [...s].filter((c) => /[\u3400-\u9fff]/.test(c));
+  if (cjk.length) { const v = cjk.slice(0, 2).map(pyInitial).join(''); return v || cjk[0]; }
+  const words = s.split(/[\s._-]+/).filter(Boolean);
+  return (words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? '?')[0]).toUpperCase();
+}
 const memberPlanet = (m, i) => m?.planet || PLANETS_NINE[Math.max(i, 0) % 9].key;
 const planetAv = (planet, name, cls = '') => `<span class="av pl ${cls}">${planetSvg(planet, { px: 30, spin: false, face: false })}<b>${h(initial(name))}</b></span>`;
 function avatar(t, id, cls = '') {
@@ -193,7 +206,7 @@ function tripView(t) {
   if (needRate(t).length) setTimeout(() => ensureRates(t), 0);
   const others = usedCurs(t).filter((c) => c !== t.cur);
   return `<div class="wrap tr">
-    <header class="tr-top"><button class="round ico" data-act="home" aria-label="返回">‹</button><div class="tr-title"><h1>${h(t.name)}</h1>${t.cloud?.num ? `<button class="tr-num" data-act="copy-num">账本编号 <b class="num">${h(t.cloud.num)}</b> · 复制</button>` : ''}</div>
+    <header class="tr-top"><button class="round ico" data-act="home" aria-label="返回">‹</button><div class="tr-title"><h1>${h(t.name)}</h1>${t.cloud?.num ? `<button class="tr-num" data-act="copy-num" title="点击复制编号">编号 ${h(t.cloud.num)}</button>` : ''}</div>
       ${syncBtn()}
       <button class="round ico" data-act="edit-trip" aria-label="设置">${svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 14H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>')}</button></header>
     <div class="card cc tr-hero" style="--cc:${p.shade}">
@@ -330,8 +343,8 @@ function myPending() {
 }
 function joinNumForm(m) {
   return `${head('输入编号加入')}
-    <p class="muted small" style="margin:0">请向账本创建人索取 8 位账本编号。提交申请后，须经创建人同意方可加入。</p>
-    <label class="f">账本编号<input data-f="num" inputmode="numeric" maxlength="8" placeholder="8 位数字" value="${h(m.num ?? '')}"></label>
+    <p class="muted small" style="margin:0">请向账本创建人索取 4 位账本编号。提交申请后，须经创建人同意方可加入。</p>
+    <label class="f">账本编号<input data-f="num" inputmode="numeric" maxlength="4" placeholder="4 位数字" value="${h(m.num ?? '')}"></label>
     <label class="f">账本内显示名称<input data-f="name" maxlength="12" placeholder="例如：小王" value="${h(m.name ?? '')}"></label>
     <div><span class="lbl">选择主题星球</span><div class="planet-pick">${PLANETS_NINE.map((q) => `<button class="${m.planet === q.key ? 'on' : ''}" data-act="g-planet" data-v="${q.key}" aria-label="${q.zh}">${planetSvg(q, { px: 34, spin: false })}</button>`).join('')}</div></div>
     <div class="err" id="err"></div>
@@ -391,7 +404,7 @@ function expForm(m) {
     <div class="acts">${m.id ? '<button class="btn danger" data-act="del">删除</button>' : ''}<button class="btn" data-act="close">取消</button><button class="btn primary" data-act="save-exp">保存</button></div>`;
 }
 function arcSpots(n, xmin, xmax, room) {
-  const GAP = 60, DEG = Math.PI / 180;
+  const GAP = 66, DEG = Math.PI / 180;
   const ring = (R) => {
     // 这一圈上能放的最长的一段角度（0° 朝右，90° 朝外），一度一度地扫
     let best = null, from = null;
@@ -407,8 +420,8 @@ function arcSpots(n, xmin, xmax, room) {
   for (let R = 78; R <= 150 && !rings.length; R += 6) { const r = ring(R); if (r.cap >= n) rings = [{ ...r, n }]; }
   if (!rings.length) {
     // 两圈：里圈从 78 起，放不下就两圈一起往外挪，直到放得下
-    for (let R = 78; R <= 420 && !rings.length; R += 12) {
-      const a = ring(R), b = ring(R + 66);
+    for (let R = 96; R <= 420 && !rings.length; R += 12) {
+      const a = ring(R), b = ring(R + 78);
       if (a.cap + b.cap >= n && b.cap) rings = [{ ...a, n: 0 }, { ...b, n: 0 }];
     }
     if (!rings.length) return null;
@@ -434,12 +447,27 @@ function catGrid(m) {
   }).join('');
   return `<div class="ed-box"><div class="ed-cats" style="--cols:${CATS.length}">${cells}${catArc(m)}</div></div>`;
 }
+function bigArcs(n, dx, W) {
+  const half = Math.min(W, 560) / 2 - 36, DEG = Math.PI / 180;
+  let n1 = Math.max(2, Math.round(n * 0.4)), n2 = n - n1;
+  if (n2 > 2 && n1 % 2 === n2 % 2) { n1++; n2--; }
+  const out = [];
+  for (const [rx, ry, k, a0, a1] of [[half * 0.6, 108, n1, 30, 150], [half, 206, n2, 10, 170]]) {
+    for (let i = 0; i < k; i++) {
+      const t = (k > 1 ? a0 + (a1 - a0) * i / (k - 1) : 90) * DEG;
+      out.push([Math.round(dx + rx * Math.cos(t)), Math.round(ry * Math.sin(t) + 14)]);
+    }
+  }
+  return Object.assign(out, { rings: 2 });
+}
 function catArc(m) {
   if (!m.arc) return '';
   const c = catOf(m.arc), col = CATS.indexOf(c), cols = CATS.length;
-  const gridW = app.querySelector('.ed-cats')?.offsetWidth || Math.min(innerWidth, 520) - 54, sheetW = gridW + 54, EDGE = 30;
-  const cx = 27 + (col + 0.5) * gridW / cols;
-  const spots = arcSpots(c.s.length, EDGE - cx, sheetW - EDGE - cx, 230) ?? arcSpots(c.s.length, EDGE - cx, sheetW - EDGE - cx, 9999) ?? [];
+  const gr = app.querySelector('.ed-cats')?.getBoundingClientRect(), gridW = gr?.width || Math.min(innerWidth, 520) - 54, EDGE = 26;
+  const cxv = (gr?.left ?? 27) + (col + 0.5) * gridW / cols;
+  const room = Math.max(260, innerHeight - (gr?.bottom ?? 300) - 40);
+  const one = arcSpots(c.s.length, EDGE - cxv, innerWidth - EDGE - cxv, room);
+  const spots = one && one.rings === 1 ? one : bigArcs(c.s.length, innerWidth / 2 - cxv, innerWidth);
   const bubbles = c.s.slice(0, spots.length).map((x, k) => {
     const [px, py] = spots[k];
     return `<button class="ed-arc-b${m.sub === x.k ? ' on' : ''}" data-act="sub" data-v="${x.k}" style="--x:${px}px;--y:${py}px;--d:${k * 28}ms"><span class="tile" style="background:${c.c}">${svg(x.i ?? c.i)}</span><span>${h(x.n)}</span></button>`;
@@ -786,7 +814,7 @@ app.addEventListener('click', async (e) => {
     case 'join-num': S.m = { type: 'joinnum', num: '', name: shortName(), planet: PLANETS_NINE[Math.floor(Math.random() * 9)].key }; break;
     case 'join-req': {
       const n = (m.num ?? '').trim(), name = (m.name ?? '').trim();
-      if (!/^\d{8}$/.test(n)) return err('请填写 8 位账本编号。');
+      if (!/^\d{4}$/.test(n)) return err('请填写 4 位账本编号。');
       if (!name) return err('请填写账本内显示名称。');
       el.disabled = true;
       try {
