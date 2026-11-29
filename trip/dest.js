@@ -1,16 +1,19 @@
 'use strict';
 
+// [代码, 中文名, 当地币种, English name]
 const DESTS = [
-  ['DE', '德国', 'EUR'], ['FR', '法国', 'EUR'], ['IT', '意大利', 'EUR'], ['ES', '西班牙', 'EUR'], ['NL', '荷兰', 'EUR'], ['BE', '比利时', 'EUR'],
-  ['AT', '奥地利', 'EUR'], ['CH', '瑞士', 'CHF'], ['PT', '葡萄牙', 'EUR'], ['GR', '希腊', 'EUR'], ['IE', '爱尔兰', 'EUR'], ['LU', '卢森堡', 'EUR'],
-  ['FI', '芬兰', 'EUR'], ['HR', '克罗地亚', 'EUR'], ['GB', '英国', 'GBP'], ['IS', '冰岛', 'ISK'], ['NO', '挪威', 'NOK'], ['SE', '瑞典', 'SEK'],
-  ['DK', '丹麦', 'DKK'], ['PL', '波兰', 'PLN'], ['CZ', '捷克', 'CZK'], ['HU', '匈牙利', 'HUF'], ['RO', '罗马尼亚', 'RON'], ['TR', '土耳其', 'TRY'],
-  ['CN', '中国', 'CNY'], ['HK', '中国香港', 'HKD'], ['JP', '日本', 'JPY'], ['KR', '韩国', 'KRW'], ['TH', '泰国', 'THB'], ['SG', '新加坡', 'SGD'],
-  ['MY', '马来西亚', 'MYR'], ['VN', '越南', ''], ['ID', '印度尼西亚', 'IDR'], ['IN', '印度', 'INR'], ['AE', '阿联酋', ''], ['MA', '摩洛哥', ''],
-  ['US', '美国', 'USD'], ['CA', '加拿大', 'CAD'], ['MX', '墨西哥', 'MXN'], ['BR', '巴西', 'BRL'], ['AU', '澳大利亚', 'AUD'], ['NZ', '新西兰', 'NZD'],
+  ['DE', '德国', 'EUR', 'Germany'], ['FR', '法国', 'EUR', 'France'], ['IT', '意大利', 'EUR', 'Italy'], ['ES', '西班牙', 'EUR', 'Spain'], ['NL', '荷兰', 'EUR', 'Netherlands'], ['BE', '比利时', 'EUR', 'Belgium'],
+  ['AT', '奥地利', 'EUR', 'Austria'], ['CH', '瑞士', 'CHF', 'Switzerland'], ['PT', '葡萄牙', 'EUR', 'Portugal'], ['GR', '希腊', 'EUR', 'Greece'], ['IE', '爱尔兰', 'EUR', 'Ireland'], ['LU', '卢森堡', 'EUR', 'Luxembourg'],
+  ['FI', '芬兰', 'EUR', 'Finland'], ['HR', '克罗地亚', 'EUR', 'Croatia'], ['GB', '英国', 'GBP', 'United Kingdom'], ['IS', '冰岛', 'ISK', 'Iceland'], ['NO', '挪威', 'NOK', 'Norway'], ['SE', '瑞典', 'SEK', 'Sweden'],
+  ['DK', '丹麦', 'DKK', 'Denmark'], ['PL', '波兰', 'PLN', 'Poland'], ['CZ', '捷克', 'CZK', 'Czechia'], ['HU', '匈牙利', 'HUF', 'Hungary'], ['RO', '罗马尼亚', 'RON', 'Romania'], ['TR', '土耳其', 'TRY', 'Türkiye'],
+  ['CN', '中国', 'CNY', 'China'], ['HK', '中国香港', 'HKD', 'Hong Kong'], ['JP', '日本', 'JPY', 'Japan'], ['KR', '韩国', 'KRW', 'South Korea'], ['TH', '泰国', 'THB', 'Thailand'], ['SG', '新加坡', 'SGD', 'Singapore'],
+  ['MY', '马来西亚', 'MYR', 'Malaysia'], ['VN', '越南', '', 'Vietnam'], ['ID', '印度尼西亚', 'IDR', 'Indonesia'], ['IN', '印度', 'INR', 'India'], ['AE', '阿联酋', '', 'UAE'], ['MA', '摩洛哥', '', 'Morocco'],
+  ['US', '美国', 'USD', 'United States'], ['CA', '加拿大', 'CAD', 'Canada'], ['MX', '墨西哥', 'MXN', 'Mexico'], ['BR', '巴西', 'BRL', 'Brazil'], ['AU', '澳大利亚', 'AUD', 'Australia'], ['NZ', '新西兰', 'NZD', 'New Zealand'],
 ];
 const DEST_CUR_FLAG = { GB: 'GBP', CH: 'CHF', IS: 'ISK', NO: 'NOK', SE: 'SEK', DK: 'DKK', PL: 'PLN', CZ: 'CZK', HU: 'HUF', RO: 'RON', TR: 'TRY', CN: 'CNY', HK: 'HKD', JP: 'JPY', KR: 'KRW', TH: 'THB', SG: 'SGD', MY: 'MYR', IN: 'INR', US: 'USD', CA: 'CAD', AU: 'AUD', NZ: 'NZD', EU: 'EUR' };
-const destName = (k) => DESTS.find(([c]) => c === k)?.[1] ?? k;
+const destName = (k) => { const d = DESTS.find(([c]) => c === k); return d ? tr(d[1], d[3]) : k; };
+/** 搜索目的地：中文名、英文名、代码都能搜到。 */
+const destMatch = (k, q) => { const d = DESTS.find(([c]) => c === k); return !q || k.toLowerCase().includes(q) || (d && (d[1].includes(q) || d[3].toLowerCase().includes(q))); };
 
 function destArt(code) {
   const W = 32, H = 24, f = (n) => +n.toFixed(2), { RED, BLUE, NAVY, YELLOW, WHITE, GREEN } = FLAG_C;

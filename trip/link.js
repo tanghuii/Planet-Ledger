@@ -26,7 +26,7 @@ async function loadLedgerData() {
   const cats = by('category').filter((c) => !c.isIncome);
   const pv = by('setting').find((s) => s.key === 'projects')?.value;
   const projects = Array.isArray(pv) ? pv.filter((x) => typeof x === 'string' && x) : [];
-  return { home, ledgers: ledgers.length ? ledgers : [{ id: 1, name: '默认账本' }], accounts, cats, projects };
+  return { home, ledgers: ledgers.length ? ledgers : [{ id: 1, name: tr('默认账本', 'Default ledger') }], accounts, cats, projects };
 }
 
 const SUB_MATCH = {
@@ -60,7 +60,7 @@ async function ratesOn(iso) {
 async function toHome(cents, cur, home, iso) {
   if (cur === home) return cents;
   const r = await ratesOn(iso > today() ? today() : iso);
-  if (!r[cur] || !r[home]) throw new Error(`暂无 ${cur} 汇率，无法折算。`);
+  if (!r[cur] || !r[home]) throw new Error(tr(`暂无 ${cur} 汇率，无法折算。`, `No ${cur} rate available, cannot convert.`));
   return Math.round(cents * r[home] / r[cur]);
 }
 
@@ -81,12 +81,14 @@ async function pushToLedger(t, mid, ledgerId, accountId, data) {
   for (const { x, cents } of mine) {
     const id = linkId(t.id, x.id), old = existing.get(id), keep = old && !old.deleted ? old.data : null, own = x.own?.[me] ?? {};
     const xc = curOf(t, x), foreign = xc !== data.home;
+    // 记进行星记账的备注一律用中文（和 App 一样）：同一笔账两边都会同步，语言不同会来回改写
     const payer = mname(t, x.payer), who = x.payer === mid ? '本人付款' : `${payer} 付款`;
+    const lang0 = LANG; LANG = 'zh'; const label = x.title || labelOf(x); LANG = lang0;
     rows.push({ user_id: C.session.user, kind: 'tx', id, deleted: false, data: {
       id, kind: 0, amountCents: await toHome(cents, xc, data.home, x.date),
       categoryId: keep?.categoryId ?? pickCategory(data.cats, x.cat, x.sub), accountId: (x.payer === mid && own.acc) || keep?.accountId || accountId, toAccountId: 0,
       ledgerId: keep?.ledgerId ?? ledgerId, date: epochDayOf(x.date),
-      note: `${x.title || labelOf(x)}（${who}）`, tags: keep?.tags ?? '', reimburse: 0, createdAt: keep?.createdAt ?? Date.now(),
+      note: `${label}（${who}）`, tags: keep?.tags ?? '', reimburse: 0, createdAt: keep?.createdAt ?? Date.now(),
       currency: foreign ? xc : '', origCents: foreign ? cents : 0, excluded: false, offsetOf: 0, offsetParts: '',
       project: own.proj || keep?.project || t.name, fund: keep?.fund ?? '',
     } });
@@ -103,15 +105,15 @@ async function pushToLedger(t, mid, ledgerId, accountId, data) {
 
 function linkForm(m) {
   const t = trip(), me = m.mid, mine = me ? myItems(t, me) : [], sum = mine.reduce((s, r) => s + (sharesBase(t, r.x)[me] ?? 0), 0), d = m.data;
-  const members = `<div><span class="lbl">本人</span><div class="chips">${t.members.map((p) => `<button class="chip ${me === p.id ? 'on' : ''}" data-act="link-me" data-v="${p.id}">${avatar(t, p.id)}${h(p.name)}</button>`).join('')}</div></div>`;
-  const body = !d ? `<p class="muted">${m.error ? `<span class="out">${h(m.error)}</span>` : '正在读取行星记账数据…'}</p>` : `
-    <label class="f">记入账本<select data-f="ledger">${d.ledgers.map((l) => `<option value="${l.id}" ${+m.ledger === l.id ? 'selected' : ''}>${h(l.name)}</option>`).join('')}</select></label>
-    <label class="f">支付账户<select data-f="account">${d.accounts.map((a) => `<option value="${a.id}" ${+m.account === a.id ? 'selected' : ''}>${h(a.name)}${a.currency ? ` · ${h(a.currency)}` : ''}</option>`).join('')}</select></label>
-    <div class="link-sum">${me ? `本人分摊 <b class="num">${mine.length}</b> 笔，合计 <b class="num">${money(sum, t.cur)}</b>${usedCurs(t).some((c) => c !== d.home) ? `<span class="muted small">，外币将按当日汇率折算为 ${h(d.home)}</span>` : ''}` : '<span class="amber">请先选择本人。</span>'}</div>
-    <p class="muted small" style="margin:0">仅记录本人分摊的支出，项目记为「${h(t.name)}」。重复同步时按最新金额更新，不会重复记账；在行星记账中修改过的分类与账户将保留。</p>`;
-  return `${head('同步到行星记账')}${members}${body}
+  const members = `<div><span class="lbl">${tr('本人', 'Me')}</span><div class="chips">${t.members.map((p) => `<button class="chip ${me === p.id ? 'on' : ''}" data-act="link-me" data-v="${p.id}">${avatar(t, p.id)}${h(p.name)}</button>`).join('')}</div></div>`;
+  const body = !d ? `<p class="muted">${m.error ? `<span class="out">${h(m.error)}</span>` : tr('正在读取行星记账数据…', 'Loading Planet Ledger data…')}</p>` : `
+    <label class="f">${tr('记入账本', 'Ledger')}<select data-f="ledger">${d.ledgers.map((l) => `<option value="${l.id}" ${+m.ledger === l.id ? 'selected' : ''}>${h(l.name)}</option>`).join('')}</select></label>
+    <label class="f">${tr('支付账户', 'Payment account')}<select data-f="account">${d.accounts.map((a) => `<option value="${a.id}" ${+m.account === a.id ? 'selected' : ''}>${h(a.name)}${a.currency ? ` · ${h(a.currency)}` : ''}</option>`).join('')}</select></label>
+    <div class="link-sum">${me ? `${tr(`本人分摊 <b class="num">${mine.length}</b> 笔，合计 <b class="num">${money(sum, t.cur)}</b>`, `Your share: <b class="num">${mine.length}</b> ${mine.length === 1 ? 'expense' : 'expenses'}, <b class="num">${money(sum, t.cur)}</b> in total`)}${usedCurs(t).some((c) => c !== d.home) ? `<span class="muted small">${tr(`，外币将按当日汇率折算为 ${h(d.home)}`, `. Other currencies are converted to ${h(d.home)} at the day's rate`)}</span>` : ''}` : `<span class="amber">${tr('请先选择本人。', 'Choose yourself first.')}</span>`}</div>
+    <p class="muted small" style="margin:0">${tr(`仅记录本人分摊的支出，项目记为「${h(t.name)}」。重复同步时按最新金额更新，不会重复记账；在行星记账中修改过的分类与账户将保留。`, `Only your share is recorded, under the project "${h(t.name)}". Syncing again updates the amounts without creating duplicates; categories and accounts you changed in Planet Ledger are kept.`)}</p>`;
+  return `${head(tr('同步到行星记账', 'Sync to Planet Ledger'))}${members}${body}
     <div class="err" id="err"></div>
-    <div class="acts"><button class="btn" data-act="close">取消</button><button class="btn primary" data-act="link-go" ${d && me && mine.length ? '' : 'disabled'}>同步</button></div>`;
+    <div class="acts"><button class="btn" data-act="close">${tr('取消', 'Cancel')}</button><button class="btn primary" data-act="link-go" ${d && me && mine.length ? '' : 'disabled'}>${tr('同步', 'Sync')}</button></div>`;
 }
 
 async function openLink(t) {
@@ -132,13 +134,13 @@ async function openLink(t) {
 async function runLink(t, el) {
   const m = S.m;
   if (!t.members.find(isMe) || t.members.find(isMe).id !== m.mid) claimMember(t.id, mname(t, m.mid), t.members.find((p) => p.id === m.mid)?.planet);
-  el.disabled = true; el.textContent = '正在同步…';
+  el.disabled = true; el.textContent = tr('正在同步…', 'Syncing…');
   try {
     const r = await pushToLedger(t, m.mid, +m.ledger, +m.account, m.data);
     ls.set('trip.linkTo', { ledger: +m.ledger, account: +m.account });
     S.m = null; render();
-    toast(`已同步 ${r.updated} 笔至行星记账${r.removed ? `，移除 ${r.removed} 笔` : ''}`);
-  } catch (e) { el.disabled = false; el.textContent = '同步'; err(e.message); }
+    toast(tr(`已同步 ${r.updated} 笔至行星记账${r.removed ? `，移除 ${r.removed} 笔` : ''}`, `Synced ${r.updated} to Planet Ledger${r.removed ? `, removed ${r.removed}` : ''}`));
+  } catch (e) { el.disabled = false; el.textContent = tr('同步', 'Sync'); err(e.message); }
 }
 
 async function ledgerInfo() {
@@ -162,15 +164,15 @@ function accTile(a) {
   if (img) return `<span class="tile"><img src="../logos/${img[1]}.png" alt=""></span>`;
   return tileOf(!a ? 'wallet' : n.includes('押金') ? 'key' : n.includes('借') ? 'people' : (n.includes('现金') || n.includes('cash')) ? 'coins' : ['bank', 'chart', 'card', 'wallet'][a.type] ?? 'wallet');
 }
-function pick({ title, items, cur, grid = false, allowNew = false, none = '（不填）' }) {
+function pick({ title, items, cur, grid = false, allowNew = false, none = tr('（不填）', '(None)') }) {
   return new Promise((res) => {
     const box = document.createElement('div');
     box.className = 'modal ui-confirm tp-pick' + (grid ? ' accs' : '');
     const opt = (v, label, lead = '') => `<button class="ed-opt ${String(cur ?? '') === String(v) ? 'on' : ''}" data-v="${h(v)}">${lead}<span>${label}</span></button>`;
-    box.innerHTML = `<div class="card grid"><div class="between"><b style="font-size:17px">${h(title)}</b><button class="x" data-x="1" aria-label="关闭">✕</button></div>
+    box.innerHTML = `<div class="card grid"><div class="between"><b style="font-size:17px">${h(title)}</b><button class="x" data-x="1" aria-label="${tr('关闭', 'Close')}">✕</button></div>
       <div class="ed-opts">${opt('', none)}${items.map((it) => opt(it.v, it.label, it.lead ?? '')).join('')}</div>
-      ${allowNew ? '<div class="ed-new"><input placeholder="新建" enterkeyhint="done" autocomplete="off" maxlength="30"><button class="btn" data-new="1">添加</button></div>' : ''}
-      ${items.length ? '' : '<p class="muted small" style="margin:0">行星记账中暂无可选项。</p>'}</div>`;
+      ${allowNew ? `<div class="ed-new"><input placeholder="${tr('新建', 'New')}" enterkeyhint="done" autocomplete="off" maxlength="30"><button class="btn" data-new="1">${tr('添加', 'Add')}</button></div>` : ''}
+      ${items.length ? '' : `<p class="muted small" style="margin:0">${tr('行星记账中暂无可选项。', 'Nothing to choose from in Planet Ledger yet.')}</p>`}</div>`;
     const close = (v) => { box.remove(); res(v); };
     box.addEventListener('click', (e) => {
       if (e.target === box || e.target.closest('[data-x]')) return close(undefined);

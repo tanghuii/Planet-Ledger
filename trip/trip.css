@@ -108,6 +108,10 @@
 .invite .go { font-size: 24px; opacity: .8; }
 .invite-text { min-height: 104px; font-size: 14px; line-height: 1.6; resize: none; }
 .gate { max-width: 440px; padding-top: 6vh; display: grid; gap: 14px; }
+/* 语言开关：登录页右上角（和行星记账登录页一样），"账号与同步"里单独一行 */
+.gate { position: relative; }
+.gate > .lang-sw { position: absolute; top: 14px; right: 16px; z-index: 1; }
+.lang-line { align-items: center; font-size: 14px; }
 .gate-brand { text-align: center; display: grid; justify-items: center; gap: 4px; }
 .gate-brand h1 { margin: 8px 0 0; font-size: 26px; }
 .gate-brand p { margin: 0; }
@@ -239,6 +243,8 @@
 .dest-tile:active { transform: scale(.94); }
 .dest-tile .flg { font-size: 22px; }
 .dest-tile span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 英文国名较长：允许折成两行 */
+:root[lang="en"] .dest-tile span { white-space: normal; text-align: center; font-size: 12px; line-height: 1.2; overflow-wrap: break-word; }
 .dest-tile.on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); box-shadow: inset 0 0 0 1px var(--primary); color: var(--primary); font-weight: 600; }
 .dest-tile.on::after { content: ""; position: absolute; top: 6px; right: 6px; width: 14px; height: 14px; border-radius: 50%; background: var(--primary) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 12.5l4 4 8-9' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 10px no-repeat; }
 .dest-picked { display: inline-flex; gap: 3px; }
@@ -248,3 +254,5 @@
 /* Google 自己的登录按钮（../gsi.js）：居中，高度和其它按钮一致 */
 .gsi-slot { display: flex; justify-content: center; min-height: 44px; }
 .gsi-slot > .btn { flex: 1; }
+/* 登录页：按钮下面的「没有账号？注册 · 忘记密码」 */
+.gate-links { display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; }

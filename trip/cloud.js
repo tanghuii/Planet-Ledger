@@ -45,31 +45,32 @@ async function cfetch(path, init) {
   }
   throw last;
 }
+// [匹配云端原话, 中文, English]：抛错时按当前语言取
 const ERRS = [
-  [/invalid login/i, '邮箱或密码不正确。'], [/unable to validate email|invalid.*email/i, '请填写正确的邮箱。'], [/only the owner can approve/i, '仅创建人可审批。'], [/request_join|decide_request|PGRST202/i, '服务端尚未完成更新，暂不可用。'],
-  [/weak password|password.*(weak|at least)/i, '密码至少 6 位。'], [/trip not found/i, '该账本不存在或已删除。'], [/not confirmed/i, '邮箱尚未验证，请点击邮件中的确认链接。'],
-  [/rate limit|too many|security purposes/i, '操作过于频繁，请几分钟后再试。'], [/only the owner/i, '仅创建人可删除账本。'],
+  [/invalid login/i, '邮箱或密码不正确。', 'Wrong email or password.'], [/unable to validate email|invalid.*email/i, '请填写正确的邮箱。', 'Please enter a valid email.'], [/only the owner can approve/i, '仅创建人可审批。', 'Only the trip owner can approve.'], [/request_join|decide_request|PGRST202/i, '服务端尚未完成更新，暂不可用。', 'Not available yet: the server has not been updated.'],
+  [/weak password|password.*(weak|at least)/i, '密码至少 6 位。', 'Password needs at least 6 characters.'], [/trip not found/i, '该账本不存在或已删除。', 'This trip does not exist or was deleted.'], [/not confirmed/i, '邮箱尚未验证，请点击邮件中的确认链接。', 'Email not verified yet. Open the confirmation link in the email.'],
+  [/rate limit|too many|security purposes/i, '操作过于频繁，请几分钟后再试。', 'Too many attempts. Try again in a few minutes.'], [/only the owner/i, '仅创建人可删除账本。', 'Only the trip owner can delete it.'],
 ];
 async function api(method, path, body, { auth = true, prefer } = {}) {
   const headers = { apikey: CLOUD.key, 'Content-Type': 'application/json', Authorization: `Bearer ${auth ? await token() : CLOUD.key}` };
   if (prefer) headers.Prefer = prefer;
   let r;
   try { r = await cfetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined }); }
-  catch (e) { throw Object.assign(new Error('无法连接云端，请检查网络。'), { offline: true }); }
+  catch (e) { throw Object.assign(new Error(tr('无法连接云端，请检查网络。', 'Cannot reach the cloud. Check your connection.')), { offline: true }); }
   const text = await r.text();
   const j = text ? (() => { try { return JSON.parse(text); } catch (e) { return null; } })() : null;
   if (!r.ok) {
     const msg = j?.msg || j?.error_description || j?.message || text.slice(0, 200);
     const hit = ERRS.find(([re]) => re.test(msg));
-    if (hit) throw Object.assign(new Error(hit[1]), { status: r.status });
-    if (r.status === 401 && auth) { signOut(); refresh(); throw new Error('登录已失效，请重新登录。'); }
-    throw Object.assign(new Error(`云端出错（${r.status}）：${msg}`), { status: r.status });
+    if (hit) throw Object.assign(new Error(tr(hit[1], hit[2])), { status: r.status });
+    if (r.status === 401 && auth) { signOut(); refresh(); throw new Error(tr('登录已失效，请重新登录。', 'Session expired. Please sign in again.')); }
+    throw Object.assign(new Error(tr(`云端出错（${r.status}）：${msg}`, `Cloud error (${r.status}): ${msg}`)), { status: r.status });
   }
   return j;
 }
 async function token() {
   let s = C.session;
-  if (!s) throw new Error('暂未登录。');
+  if (!s) throw new Error(tr('暂未登录。', 'Not signed in.'));
   const f = ls.get('hl.session', null);
   if (f?.user === s.user && f.expires > s.expires) C.session = s = f;
   if (Date.now() < s.expires - 60000) return s.access;
@@ -84,7 +85,7 @@ async function signIn(email, pass) {
 async function signUp(email, pass) {
   const o = await api('POST', `/auth/v1/signup?redirect_to=${HERE}`, { email: email.trim(), password: pass }, { auth: false });
   if (o?.access_token) { saveSession(o); return 'in'; }
-  if (Array.isArray(o?.identities) && !o.identities.length) throw new Error('该邮箱已注册，请直接登录或找回密码。');
+  if (Array.isArray(o?.identities) && !o.identities.length) throw new Error(tr('该邮箱已注册，请直接登录或找回密码。', 'This email is already registered. Sign in or reset your password.'));
   return 'sent';
 }
 const resendSignup = (email) => api('POST', `/auth/v1/resend?redirect_to=${HERE}`, { type: 'signup', email: email.trim() }, { auth: false });
@@ -94,7 +95,7 @@ async function loadAuthSettings() {
 }
 async function adoptLinkSession() {
   const p = new URLSearchParams(location.hash.slice(1)), access = p.get('access_token');
-  if (p.get('error')) { history.replaceState(null, '', location.pathname); setTimeout(() => toast(p.get('error') === 'access_denied' ? '已取消登录。' : '登录未完成，请重试。'), 300); return false; }
+  if (p.get('error')) { history.replaceState(null, '', location.pathname); setTimeout(() => toast(p.get('error') === 'access_denied' ? tr('已取消登录。', 'Sign-in cancelled.') : tr('登录未完成，请重试。', 'Sign-in did not finish. Please try again.')), 300); return false; }
   if (!access) return false;
   history.replaceState(null, '', location.pathname);
   try {
@@ -220,7 +221,7 @@ function setState(s, msg = '') {
   for (const el of document.querySelectorAll('.sync')) { el.dataset.s = s; el.title = syncLabel(); }
 }
 function syncLabel() {
-  return { off: '未登录', busy: '同步中…', ok: '已同步', offline: '离线，联网后自动同步', err: '同步失败：' + C.msg }[C.state];
+  return { off: tr('未登录', 'Signed out'), busy: tr('同步中…', 'Syncing…'), ok: tr('已同步', 'Synced'), offline: tr('离线，联网后自动同步', 'Offline. Syncs when back online.'), err: tr('同步失败：', 'Sync failed: ') + C.msg }[C.state];
 }
 function sync() {
   if (!C.session) return Promise.resolve();
@@ -248,8 +249,8 @@ async function pullRequests() {
   for (const r of C.reqs.filter((x) => x.user_id === me && x.status !== 'pending')) {
     const t = S.trips.find((x) => x.id === r.trip_id);
     if (r.status === 'approved' && !t) continue;
-    if (r.status === 'approved') { claimMember(t.id, r.name, r.planet); toast(`已加入「${t.name}」`); }
-    else toast(`加入「${r.trip_name}」的申请未获同意。`);
+    if (r.status === 'approved') { claimMember(t.id, r.name, r.planet); toast(tr(`已加入「${t.name}」`, `Joined "${t.name}"`)); }
+    else toast(tr(`加入「${r.trip_name}」的申请未获同意。`, `Your request to join "${r.trip_name}" was declined.`));
     await api('DELETE', `/rest/v1/trip_requests?trip_id=eq.${enc(r.trip_id)}&user_id=eq.${enc(me)}`, null, { prefer: 'return=minimal' }).catch(() => {});
     C.reqs = C.reqs.filter((x) => x !== r);
   }

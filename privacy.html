@@ -15,13 +15,38 @@
 .policy ul { padding-left: 20px; margin: 6px 0; }
 .policy .card { padding: 20px 22px; }
 .policy a { color: var(--primary); }
+.lang-sw { flex: none; align-self: flex-start; display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: color-mix(in srgb, var(--text, #222) 7%, transparent); }
+.lang-sw button { border: 0; background: none; font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 999px; cursor: pointer; color: inherit; opacity: .65; }
+.lang-sw button.on { background: var(--primary, #6c5ce7); color: #fff; opacity: 1; }
+[data-lang][hidden] { display: none; }
+.brand { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; }
+.brand > div:not(.lang-sw) { flex: 1; min-width: 0; }
+.brand img { border-radius: 14px; flex: none; }
+.brand b { display: block; font-size: 18px; }
+.entry { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 18px; }
+.entry .btn { text-align: center; text-decoration: none; padding: 10px 8px; font-size: 14px; }
+.policy .entry a.btn.primary { color: var(--on-primary, #fff); }
+.policy .entry a.btn:not(.primary) { color: var(--text); }
+@media (max-width: 520px) { .entry { grid-template-columns: 1fr 1fr; } .entry .btn.primary { grid-column: 1 / -1; } }
 </style>
 </head>
 <body>
 <div class="wrap policy">
-<div class="card">
+<div class="card" style="position:relative">
+<div class="brand">
+  <img src="icons/icon-192.png" width="56" height="56" alt="">
+  <div><b><span data-lang="zh">行星记账</span><span data-lang="en">Planet Ledger</span></b>
+  <span class="muted small"><span data-lang="zh">记账、多设备同步与旅行分账</span><span data-lang="en">Bookkeeping, sync and trip splitting</span></span></div>
+  <div class="lang-sw" role="group" aria-label="Language"><button data-l="zh">中</button><button data-l="en">EN</button></div>
+</div>
+<div class="entry">
+  <a class="btn primary" href="./"><span data-lang="zh">进入行星记账</span><span data-lang="en">Open Planet Ledger</span></a>
+  <a class="btn" href="trip/"><span data-lang="zh">进入行星旅行记账</span><span data-lang="en">Open Trip Split</span></a>
+  <a class="btn" href="download/"><span data-lang="zh">下载 App</span><span data-lang="en">Get the app</span></a>
+</div>
+<div lang="zh-CN" data-lang="zh">
 <h1>隐私政策</h1>
-<p class="muted small">适用于行星记账（planet.tanghui.app）、行星旅行记账（planet.tanghui.app/trip）及行星记账 Android 应用。更新日期：2026 年 11 月 28 日。</p>
+<p class="muted small">适用于行星记账（planet.tanghui.app）、行星旅行记账（planet.tanghui.app/trip）及行星记账 Android 应用。更新日期：2026 年 11 月 29 日。</p>
 
 <h2>一、收集的信息</h2>
 <ul>
@@ -51,7 +76,7 @@
 <h2>五、您的权利</h2>
 <ul>
 <li>您可以随时在应用中查看、修改、导出或删除自己的记账数据。</li>
-<li>您可以在「设置」中注销账户；注销后，云端数据与登录账号将被删除，且无法恢复。</li>
+<li>您可以在「账号与同步」中注销账户；注销后，云端数据与登录账号将被删除，且无法恢复。</li>
 <li>您可以随时退出旅行账本；账本创建人可删除整个账本。</li>
 <li>若使用 Google 账号登录，可随时在 Google 账号设置中撤销本服务的访问权限。</li>
 </ul>
@@ -64,6 +89,70 @@
 
 <p style="margin-top:22px"><a href="./">返回行星记账</a></p>
 </div>
+<div lang="en" data-lang="en">
+<h1>Privacy Policy</h1>
+<p class="muted small">Applies to Planet Ledger (planet.tanghui.app), Planet Trip Split (planet.tanghui.app/trip) and the Planet Ledger Android apps. Last updated: 29 November 2026.</p>
+
+<h2>1. Information we collect</h2>
+<ul>
+<li><b>Account information</b>: the email address you use to sign up or sign in. If you sign in with Google, we receive only the email address and public profile (name, picture) that Google provides; we do not access your contacts, Drive or any other data.</li>
+<li><b>Bookkeeping data</b>: the entries, categories, accounts, books, budgets, tags, nickname and other settings you record.</li>
+<li><b>Trip book data</b>: trip book names, currencies, member display names, expense and repayment records, and the display name entered in a join request.</li>
+</ul>
+<p>We do not collect location, contacts, device identifiers or advertising identifiers, and we use no third-party analytics or advertising services.</p>
+
+<h2>2. How we use information</h2>
+<p>This information is used only to provide bookkeeping, multi-device sync, and shared trip expenses and settlement. It is not used for advertising, not sold, and not shared with third parties unrelated to the service.</p>
+
+<h2>3. Storage and transfer</h2>
+<ul>
+<li>Data is stored in a cloud database provided by Supabase. Access is encrypted in transit (HTTPS) and protected by row-level security: each user can read and change only their own data.</li>
+<li>Some network requests pass through Cloudflare so the service works in different regions; the relay does not store entry contents.</li>
+<li>Browser local storage (localStorage) keeps your sign-in state and offline cache on your own device only.</li>
+</ul>
+
+<h2>4. Sharing</h2>
+<ul>
+<li><b>Trip books</b>: entries and member display names in a trip book you create or join are visible to all members of that book. The creator of a book can see the display name in a join request, and the requester's nickname or email.</li>
+<li><b>AI features (optional)</b>: only if you configure your own AI service key and use AI features such as “Ask”, the relevant entries are sent directly to the AI provider you chose (for example Anthropic or DeepSeek) and are subject to that provider's privacy policy.</li>
+<li><b>Exchange rates</b>: foreign-currency conversion queries a public rate service (frankfurter.dev); these requests contain no personal information.</li>
+</ul>
+
+<h2>5. Your rights</h2>
+<ul>
+<li>You can view, edit, export or delete your bookkeeping data in the app at any time.</li>
+<li>You can delete your account under “Account &amp; sync”. Deletion removes your cloud data and sign-in account permanently.</li>
+<li>You can leave a trip book at any time; the creator can delete the whole book.</li>
+<li>If you signed in with Google, you can revoke this service's access in your Google Account settings at any time.</li>
+</ul>
+
+<h2>6. Children's privacy</h2>
+<p>The service is not directed at children under 16, and we do not knowingly collect their personal information.</p>
+
+<h2>7. Changes and contact</h2>
+<p>Any updates to this policy will be posted on this page. For questions, contact us via the <a href="https://github.com/tanghuii/Planet-Ledger/issues" rel="noopener">GitHub project page</a>.</p>
+<p style="margin-top:22px"><a href="./">Back to Planet Ledger</a></p>
 </div>
+</div>
+</div>
+<script>
+// 中英切换：默认跟随行星记账里选的语言（hl.lang），没选过就看浏览器语言；网址带 ?lang=en / ?lang=zh 时以它为准
+(function () {
+  var q = new URLSearchParams(location.search).get('lang'), saved = null;
+  try { saved = JSON.parse(localStorage.getItem('hl.lang')); } catch (e) {}
+  var lang = q === 'en' || q === 'zh' ? q : saved === 'en' || saved === 'zh' ? saved : (/^zh/i.test(navigator.language) ? 'zh' : 'en');
+  function apply(l) {
+    lang = l;
+    document.documentElement.lang = l === 'en' ? 'en' : 'zh-CN';
+    document.title = l === 'en' ? 'Privacy Policy · Planet Ledger' : '隐私政策 · 行星记账';
+    document.querySelectorAll('[data-lang]').forEach(function (el) { el.hidden = el.dataset.lang !== l; });
+    document.querySelectorAll('.lang-sw button').forEach(function (b) { b.classList.toggle('on', b.dataset.l === l); });
+  }
+  document.querySelectorAll('.lang-sw button').forEach(function (b) {
+    b.onclick = function () { apply(b.dataset.l); try { localStorage.setItem('hl.lang', JSON.stringify(b.dataset.l)); } catch (e) {} };
+  });
+  apply(lang);
+})();
+</script>
 </body>
 </html>
