@@ -1458,6 +1458,8 @@ function readPatch(text) {
       currency: (() => { const c = col(r, '币种').toUpperCase(); return /^[A-Z]{3}$/.test(c) && c !== HOME ? c : ''; })(),
       orig: Math.round(Math.abs(Number(col(r, '原币金额').replace(/,/g, '')) || 0) * 100),
     };
+    // 新增的、币种就是主币种、又写了原币金额：以原币金额为准（删除、改备注照旧按「金额」对账单）
+    if (op === '新增' && !row.currency && row.orig && col(r, '币种').toUpperCase() === HOME) row.cents = row.orig;
     if (op === '新增') {
       // 账户必须是已有的，免得打错名字凭空多出一个账户
       if (!accountByName.has(row.account) || kind === KIND.TRANSFER && !accountByName.has(row.toAccount)) { patch.bad++; continue; }
@@ -1608,8 +1610,10 @@ async function applyPatch() {
   for (const m of p.moves) if (m.tx.accountId !== m.account.id && m.tx.toAccountId !== m.account.id) records.push({ user_id: user, kind: 'tx', id: m.tx.id, data: { ...m.tx, accountId: m.account.id }, deleted: false });
   for (const r of p.adds) {
     const transfer = r.kind === KIND.TRANSFER;
+    // 外币：按原币金额和现在的汇率折成主币种（表格里的「金额」是按导出那边的主币种算的，和这个账号的主币种不一定一样）；取不到汇率才用「金额」
+    const home = r.currency && r.orig ? convert(r.orig, r.currency, HOME) ?? r.cents : r.cents;
     const t = {
-      id: newId() + seq++, amountCents: r.cents, kind: r.kind, categoryId: transfer ? 0 : category(r.category, r.sub, r.kind === KIND.INCOME),
+      id: newId() + seq++, amountCents: home, kind: r.kind, categoryId: transfer ? 0 : category(r.category, r.sub, r.kind === KIND.INCOME),
       accountId: account(r.account), toAccountId: transfer ? account(r.toAccount) : 0, ledgerId: ledger(r.ledger), date: r.date, note: r.note, tags: r.tags,
       reimburse: r.kind === KIND.EXPENSE ? r.reimburse : 0, createdAt: Date.now(), currency: r.currency && r.orig ? r.currency : '', origCents: r.currency && r.orig ? r.orig : 0, excluded: false, offsetOf: 0, offsetParts: '',
     };
