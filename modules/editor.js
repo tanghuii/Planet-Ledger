@@ -897,12 +897,12 @@ function edPaintToast() {
   edLayerEl().querySelector('.ed-toastbox').innerHTML = t
     ? `<div class="ed-toast ${state.editing ? 'top' : nav ? '' : 'nonav'}" role="status">${typeof plNowPlanet === 'function' ? plNowPlanet(22, 0, 'ed-toast-pl') : ''}<span>${h(t.text)}</span>${t.undo ? `<button data-ed="undo">${tr('撤销', 'Undo')}</button>` : ''}</div>` : '';
 }
-/** 底部提示；带 undo 的 4 秒后消失（和手机端一样），只是告知的 2 秒。 */
-function edToast(text, undo = null) {
+/** 底部提示；带 undo 的 4 秒后消失（和手机端一样），只是告知的 2 秒（ms 可以另给）。 */
+function edToast(text, undo = null, ms = 0) {
   clearTimeout(ed.toastTimer);
   ed.toast = { text, undo };
   edPaintToast();
-  ed.toastTimer = setTimeout(() => { ed.toast = null; edPaintToast(); }, undo ? 4000 : 2000);
+  ed.toastTimer = setTimeout(() => { ed.toast = null; edPaintToast(); }, ms || (undo ? 4000 : 2000));
 }
 
 /** 侧滑删除 / 复制都要先确认：标题、日期、这一笔本身、会发生什么。 */

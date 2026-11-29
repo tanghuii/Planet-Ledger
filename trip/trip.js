@@ -608,6 +608,27 @@ function render() {
   const mc = app.querySelector('.modal .card');
   if (mc) mc.scrollTop = sc;
   document.body.style.overflow = S.m ? 'hidden' : '';
+  noteForLedger();
+}
+/**
+ * 留给行星记账看的两样（同一个网站的两页共用本机存储）：
+ *   trip.attn     有没有要本人处理的事：作为创建人有待审批的加入申请，或在尚未结清的账本里还欠着别人钱（首页顶栏飞机按钮上的小红点）
+ *   trip.summary  最近的一个账本：名称、目的地、人数、本人应付 / 应收（小程序首页的旅行卡片、网页版首页输入条的第二页）
+ * 未登录时两样都清掉。只在变了的时候才写。
+ */
+function noteForLedger() {
+  let attn = false, sum = null;
+  if (C.session) {
+    const meOf = (t) => t.members.find(isMe);
+    const owes = (t) => { const m = meOf(t); if (!m) return false; return eachMode(t) ? usedCurs(t).some((c) => (ledger(t, c)[m.id]?.bal ?? 0) < 0) : (ledger(t)[m.id]?.bal ?? 0) < 0; };
+    attn = S.trips.some((t) => pendingFor(t).length > 0 || owes(t));
+    const t = [...S.trips].sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0))[0];
+    if (t) {
+      const m = meOf(t), bal = m ? ledger(t)[m.id]?.bal ?? 0 : 0;
+      sum = { id: t.id, name: t.name, dest: (t.dest ?? []).slice(0, 3), planet: t.planet, members: t.members.length, cur: t.cur, due: bal < 0 ? -bal : 0, get: bal > 0 ? bal : 0, amt: money(Math.abs(bal), t.cur) };
+    }
+  }
+  for (const [k, v] of [['trip.attn', attn], ['trip.summary', sum]]) if (JSON.stringify(ls.get(k, null)) !== JSON.stringify(v)) ls.set(k, v);
 }
 function ask({ title, text = '', ok = tr('确定', 'OK'), cancel = tr('取消', 'Cancel'), danger = false }) {
   return new Promise((res) => {

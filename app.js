@@ -256,13 +256,20 @@ async function api(method, path, body, { auth = true, prefer } = {}) {
 
 // Google 按钮拿到凭证后：向 Supabase 换登录状态，和密码登录一样进入应用
 async function googleCredential(idToken, nonce) {
-  state.loading = true; state.error = ''; state.notice = ''; render();
+  state.loading = true; state.error = ''; render();
   try { saveSession(await gsiExchange(state.cfg.url, state.cfg.key, idToken, nonce)); state.loading = false; state.authMode = 'login'; await loadAll(); }
   catch (e) { state.loading = false; state.error = e.message; render(); }
+}
+/** 告知类的提示（已发送、已登录、离线中…）：屏幕下方弹一个小提示条，几秒后自己消失（和手机端的 Toast 一样）。字多的多留一会儿。 */
+function notify(text) {
+  if (!text) return;
+  if (typeof edToast === 'function') edToast(text, null, Math.max(2000, String(text).length * 110));
 }
 function saveSession(o) {
   state.session = { access: o.access_token, refresh: o.refresh_token, expires: Date.now() + (o.expires_in ?? 3600) * 1000, user: o.user.id, email: o.user.email };
   store.set('hl.session', state.session);
+  // 记下这次登录的邮箱：退出登录后登录页默认填好（密码交给浏览器的密码管理器保存）
+  if (o.user.email) store.set('hl.lastEmail', o.user.email);
 }
 async function accessToken() {
   let s = state.session;
@@ -274,7 +281,7 @@ async function accessToken() {
   saveSession(await api('POST', '/auth/v1/token?grant_type=refresh_token', { refresh_token: s.refresh }, { auth: false }));
   return state.session.access;
 }
-function signOut() { state.session = null; store.del('hl.session'); for (const m of Object.values(state.data)) m.clear(); render(); }
+function signOut() { state.session = null; store.del('hl.session'); state.authEmail = store.get('hl.lastEmail', '') || state.authEmail; for (const m of Object.values(state.data)) m.clear(); render(); }
 
 async function loadAll() {
   // 先把上次存在手机上的快照摆出来（秒开、断网也能看），再去云端拿最新的
@@ -308,7 +315,7 @@ async function loadAll() {
     saveSnapshot();
     for (const f of MOD.onLoad) { try { await f(); } catch (e) { console.warn(e); } }
     pickLedger();
-  } catch (e) { if (!(hadSnap && isNetworkError(e))) state.error = e.message; else state.notice = tr('离线中，当前显示上次的数据', 'Offline: showing last saved data'); }
+  } catch (e) { if (!(hadSnap && isNetworkError(e))) state.error = e.message; else notify(tr('离线中，当前显示上次的数据', 'Offline: showing last saved data')); }
   state.loading = false; hm.syncing = false; render();
 }
 
@@ -508,6 +515,8 @@ function render() {
   const searching = state.searching || !!state.q.trim();
   const main = HM_MAIN.includes(state.tab) && !searching && !viewing;
   const cal = state.tab === 'ledger' && !!state.calendarMode;
+  // 点左上角的账本名字选账本、换账本（只有一个账本时名字不能点）
+  const pickLedger = state.tab === 'ledger' && main && !cal && ledgers.length > 1;
   const title = cal ? tr('日历', 'Calendar') : state.tab === 'ledger' ? state.data.ledger.get(state.ledgerId)?.name ?? tr('记账本', 'Ledger')
     : { stats: tr('统计', 'Stats'), accounts: tr('资产', 'Assets'), me: tr('我的', 'Me') }[state.tab] ?? '';
   let body = state.loading ? `<p class="muted">${tr('正在读取…', 'Loading…')}</p>` : viewing ? detailView() : searching ? searchView() : pageView();
@@ -519,7 +528,9 @@ function render() {
   const tabOn = (k) => (k === 'ledger' ? state.tab === 'ledger' && !cal : k === 'calendar' ? cal : state.tab === k);
   app.innerHTML = `<div class="wrap hm-t-${h(state.tab)}${cal ? ' hm-cal' : ''}${hm.scrolled ? ' hm-scrolled' : ''}${entering && !viewing ? ' hm-enter' : ''}${opening ? ' dt-enter' : ''}${leaving ? ' dt-leave' : ''}${viewing ? ' dt-on' : ''}">
     <div class="top${main ? '' : ' hm-sub'}${state.tab === 'ledger' && !cal ? ' hm-shim' : ''}">
-      <h1><span class="hm-d">${tr('行星记账', 'Planet Ledger')}</span><span class="hm-p">${h(title)}</span>${typeof plTwinkle === 'function' ? plTwinkle() : ''}</h1>
+      <h1><span class="hm-d">${tr('行星记账', 'Planet Ledger')}</span>${pickLedger
+        ? `<span class="hm-p hm-lsw" data-act="hm-menu" role="button" tabindex="0" aria-haspopup="menu" aria-expanded="${state.hmMenu ? 'true' : 'false'}">${h(title)}<i class="hm-caret">▾</i></span>`
+        : `<span class="hm-p">${h(title)}</span>`}${typeof plTwinkle === 'function' ? plTwinkle() : ''}</h1>${pickLedger && state.hmMenu ? hmLedgerMenu(ledgers) : ''}
       ${ledgers.length > 1 ? `<select style="width:auto" data-act="ledger">${ledgers.map((l) => `<option value="${l.id}" ${l.id === state.ledgerId ? 'selected' : ''}>${h(l.name)}</option>`).join('')}</select>` : ''}
       <div class="tabs">${tabs.map(([k, n]) => `<button class="${tabOn(k) ? 'on' : ''}" data-act="tab" data-v="${k}"${k === 'ledger' ? ' data-list="1"' : ''}>${n}</button>`).join('')}</div>
       <button class="search" data-act="search-open">${SEARCH_SVG}<span>${tr('搜索全部账单', 'Search all')}</span></button>
@@ -531,7 +542,7 @@ function render() {
       <button class="btn" data-act="signout">${tr('退出', 'Sign out')}</button>
       ${state.tab === 'ledger' && main ? hmTopActions(ledgers, cal) : ''}
     </div>
-    ${state.error ? `<p class="err">${h(state.error)}</p>` : ''}${state.notice ? `<p class="ok small" data-act="notice-x">${h(state.notice)}</p>` : ''}
+    ${state.error ? `<p class="err">${h(state.error)}</p>` : ''}
     ${body}
   </div>
   ${state.tab === 'ledger' && !state.loading && !viewing ? `<button class="fab" data-act="new" aria-label="${tr('记一笔', 'Add')}">+</button>` : ''}
@@ -566,22 +577,100 @@ function hmBackBar() {
   return `<div class="subbar"><button class="round" data-act="tab" data-v="me" aria-label="${tr('返回', 'Back')}">‹</button><b>${h(name)}</b></div>`;
 }
 
-/** 首页顶栏右边：切换账本（不止一个账本时）、搜索、日历。日历模式下只有搜索和回到列表（和 App 的日历页一样）。 */
+/** 点左上角账本名字弹出的账本列表：色点、名字，当前的打勾。 */
+function hmLedgerMenu(ledgers) {
+  return `<div class="hm-menu-bg" data-act="hm-menu-x"></div><div class="hm-menu hm-lmenu" role="menu">${ledgers.map((l) => {
+    const c = typeof ledgerColor === 'function' ? ledgerColor(l.id) : null;
+    return `<button class="${l.id === state.ledgerId ? 'on' : ''}" role="menuitem" data-act="hm-ledger" data-v="${l.id}"><span class="hm-ld"${c ? ` style="background:${c}"` : ''}></span><span class="hm-ln">${h(l.name)}</span>${l.id === state.ledgerId ? hmSvg(ICONS.check.d, 'hm-ck') : ''}</button>`;
+  }).join('')}</div>`;
+}
+/** 首页顶栏右边：旅行记账、搜索、日历（换账本是点左上角的账本名字）。日历模式下只有搜索和回到列表（和 App 的日历页一样）。 */
 function hmTopActions(ledgers, cal = false) {
   if (cal) return `<div class="hm-acts">
     <button class="hm-ib" data-act="search-open" aria-label="${tr('搜索', 'Search')}">${SEARCH_SVG}</button>
     <button class="hm-ib" data-act="hm-cal" data-v="0" aria-label="${tr('列表', 'List')}">${hmSvg(ICONS.list.d)}</button>
   </div>`;
-  const menu = state.hmMenu ? `<div class="hm-menu-bg" data-act="hm-menu-x"></div><div class="hm-menu" role="menu">${ledgers.map((l) => {
-    const c = typeof ledgerColor === 'function' ? ledgerColor(l.id) : null;
-    return `<button class="${l.id === state.ledgerId ? 'on' : ''}" role="menuitem" data-act="hm-ledger" data-v="${l.id}"><span class="hm-ld"${c ? ` style="background:${c}"` : ''}></span><span class="hm-ln">${h(l.name)}</span>${l.id === state.ledgerId ? hmSvg(ICONS.check.d, 'hm-ck') : ''}</button>`;
-  }).join('')}</div>` : '';
   return `<div class="hm-acts">
-    ${ledgers.length > 1 ? `<button class="hm-chip" data-act="hm-menu" aria-haspopup="menu" aria-expanded="${state.hmMenu ? 'true' : 'false'}">${hmSvg(ICONS.layers.d)}<span>${tr('切换', 'Switch')}</span><i>▾</i></button>${menu}` : ''}
+    ${hmTripBtn()}
     <button class="hm-ib" data-act="search-open" aria-label="${tr('搜索', 'Search')}">${SEARCH_SVG}</button>
     <button class="hm-ib" data-act="hm-cal" data-v="1" aria-label="${tr('日历', 'Calendar')}">${hmSvg(ICONS.calendar.d)}</button>
   </div>`;
 }
+
+/**
+ * 顶栏左边的飞机按钮：打开行星旅行记账（trip/）。有要处理的事（作为创建人有待审批的加入申请、还欠着同行的钱）时带一个小红点，
+ * 由旅行记账那一页写在本机（trip.attn，见 trip/trip.js 的 noteForLedger）。小程序里不显示：首页最上面有一张旅行记账的大卡片。
+ */
+const HM_PLANE = 'M12 2c.8 0 1.3.9 1.3 2v5.2l7.7 4.6v2l-7.7-2.3v4.6l2.2 1.6V21L12 20.1 8.5 21v-1.3l2.2-1.6v-4.6L3 15.8v-2l7.7-4.6V4c0-1.1.5-2 1.3-2z';
+function hmTripBtn() {
+  if (typeof IS_MP !== 'undefined' && IS_MP) return '';
+  const attn = !!store.get('trip.attn', false);
+  return `<a class="hm-ib hm-tripb" href="trip/" aria-label="${tr('行星旅行记账', 'Planet Trip Split')}${attn ? tr('（有待处理事项）', ' (needs your attention)') : ''}">${hmSvg(HM_PLANE)}${attn ? '<i class="hm-dot" aria-hidden="true"></i>' : ''}</a>`;
+}
+
+/**
+ * 首页的输入条做成一行两页的轮播：第一页是原来的"说一句话记账"，第二页是行星旅行记账（点了打开 trip/）。
+ * 每 4 秒自动翻到下一页（往左滑，翻完第二页接着回到第一页，一直转）；手指拖、触控板横着滑也能翻（CSS 的横向吸附）。
+ * 输入框有焦点或者打了字、手指按着的时候不自动翻。小程序里没有这条输入条（打包时 hmQuick 换成空的），这里跟着不画。
+ * 结构：三格，第三格是第一页的样子（不能点），自动翻到它时悄悄跳回第一格，看起来就是一直往左转。
+ */
+function hmQuickRow() {
+  const q = hmQuick();
+  if (!q) return '';
+  const s = store.get('trip.summary', null);
+  const txt = s?.name
+    ? `${h(s.name)} · ${Number(s.due) > 0 ? tr(`我应付 ${h(s.amt)}`, `I owe ${h(s.amt)}`) : Number(s.get) > 0 ? tr(`我应收 ${h(s.amt)}`, `I'm owed ${h(s.amt)}`) : tr('已结清', 'All settled')}`
+    : `${tr('行星旅行记账', 'Planet Trip Split')}<span class="muted"> · ${tr('多人共同记账，一键结算', 'split trip costs with friends')}</span>`;
+  const ghost = `<div class="quick hm-qghost" aria-hidden="true"><span class="spark">${hmSvg(ICONS.sparkle.d)}</span><span class="hm-qph">${tr('说一句话记账，或问账本', 'Record or ask in one line')}</span><span class="send">${hmSvg(ICONS.forward.d)}</span></div>`;
+  return `<div class="hm-qc"><div class="hm-qtrack">${q}<a class="quick hm-qtrip" href="trip/"><img class="hm-qlogo" alt="" src="icons/trip-180.png"><span class="hm-qtxt">${txt}</span><span class="hm-qgo">${hmSvg(ICONS.forward.d)}</span></a>${ghost}</div></div>`;
+}
+const hmQc = { i: 0, t: 0, hold: 0, anim: 0, quiet: 0 };
+const hmQcTrack = () => app.querySelector('.hm-qtrack');
+/** 翻到第 i 格（0.5 秒，先快后慢）；翻到第三格（第一页的影子）以后跳回第一格。 */
+function hmQcGo(i) {
+  const tr_ = hmQcTrack();
+  if (!tr_ || !tr_.clientWidth) return;
+  const w = tr_.clientWidth, from = tr_.scrollLeft, to = i * w, t0 = performance.now();
+  cancelAnimationFrame(hmQc.anim);
+  tr_.classList.add('hm-qmove');
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / 500), e = 1 - Math.pow(1 - k, 3);
+    tr_.scrollLeft = from + (to - from) * e;
+    if (k < 1) { hmQc.anim = requestAnimationFrame(step); return; }
+    hmQc.i = i % 2;
+    tr_.scrollLeft = hmQc.i * w;
+    tr_.classList.remove('hm-qmove');
+  };
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) step(t0 + 500); else hmQc.anim = requestAnimationFrame(step);
+}
+/** 现在能不能自动翻：输入框有焦点或者有字、手指按着、刚手动翻过、页面在后台，都先不翻。 */
+function hmQcPaused() {
+  const input = document.getElementById('quick');
+  return document.hidden || Date.now() < hmQc.hold || (input && (document.activeElement === input || input.value.trim())) || !!app.querySelector('.hm-qtrack.hm-qdrag');
+}
+setInterval(() => { if (hmQcTrack() && !hmQcPaused()) hmQcGo(hmQc.i + 1); }, 4000);
+// 手指按住 / 触控板滑动：这期间不自动翻；松开后停在哪一格就记下哪一格（停在影子那格时跳回第一格），过一会儿再接着转
+for (const [ev, on] of [['pointerdown', true], ['touchstart', true], ['pointerup', false], ['pointercancel', false], ['touchend', false], ['touchcancel', false]]) {
+  addEventListener(ev, (e) => {
+    const t = on ? e.target.closest?.('.hm-qtrack') : hmQcTrack();
+    if (!t || (!on && !t.classList.contains('hm-qdrag'))) return;
+    t.classList.toggle('hm-qdrag', on);
+    if (on) cancelAnimationFrame(hmQc.anim), t.classList.remove('hm-qmove');
+    hmQc.hold = Date.now() + 4000;
+  }, { passive: true });
+}
+document.addEventListener('scroll', (e) => {
+  const t = e.target;
+  if (!(t instanceof Element) || !t.classList.contains('hm-qtrack') || t.classList.contains('hm-qmove') || Date.now() < hmQc.quiet) return;
+  hmQc.hold = Date.now() + 4000;
+  clearTimeout(hmQc.t);
+  hmQc.t = setTimeout(() => {
+    if (!t.isConnected || t.classList.contains('hm-qmove') || !t.clientWidth) return;
+    const i = Math.round(t.scrollLeft / t.clientWidth);
+    hmQc.i = i % 2;
+    if (i >= 2) { t.style.scrollSnapType = 'none'; t.scrollLeft = 0; t.style.scrollSnapType = ''; }
+  }, 140);
+}, true);
 
 /** 画完以后：汇总卡片翻回原来那一页、返回栏指向来的那一页、底栏的圆角底从上一个页签滑过来。 */
 function hmAfter() {
@@ -591,6 +680,9 @@ function hmAfter() {
     if (i) p.scrollLeft = i * hmStride(p);
     hmPagerSize(p, i); hmDots(p, i);
   }
+  // 输入条的轮播：重画以后停在原来那一格
+  const qt = hmQcTrack();
+  if (qt && hmQc.i) { hmQc.quiet = Date.now() + 300; qt.scrollLeft = hmQc.i * qt.clientWidth; }
   // 主货币的下拉：卡片都是磨砂玻璃（各自一层），菜单放在外面、按按钮的位置摆
   const cm = app.querySelector('.hm-curmenu'), chip = app.querySelector('[data-act="hm-cur"]');
   if (cm && chip) {
@@ -879,7 +971,7 @@ async function hmWipeLocal() {
 }
 async function hmDeleteAccount() {
   if (!state.session || !await hmDeleteConfirm()) return;
-  state.notice = ''; state.error = '';
+  state.error = '';
   let partial = false;
   try {
     // 后台要先装好 delete_my_account()（supabase/delete-account.sql）；没装时退一步：至少把云端的数据删光
@@ -893,8 +985,8 @@ async function hmDeleteAccount() {
   state.session = null;
   for (const m of Object.values(state.data)) m.clear();
   state.tab = 'ledger';
-  state.notice = partial ? tr('数据已全部删除。登录账号仍存在，请联系管理员删除。', 'All data is deleted. The sign-in account still exists; ask the admin to remove it.')
-    : tr('账户已注销，所有数据均已删除。', 'Account deleted. All data is gone.');
+  notify(partial ? tr('数据已全部删除。登录账号仍存在，请联系管理员删除。', 'All data is deleted. The sign-in account still exists; ask the admin to remove it.')
+    : tr('账户已注销，所有数据均已删除。', 'Account deleted. All data is gone.'));
   render();
 }
 
@@ -970,7 +1062,7 @@ function loginView() {
   const pass = (id, label) => `<label class="f pw">${label}<input id="${id}" type="password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}"><button type="button" class="eye" data-act="pw-eye" data-v="${id}">${tr('显示', 'Show')}</button></label>`;
   const title = { login: tr('登录', 'Sign in'), register: tr('注册', 'Create account'), forgot: tr('发送重设邮件', 'Send reset link'), reset: tr('保存新密码', 'Save new password'), sent: '' }[mode];
   const heading = { login: tr('登录', 'Sign in'), register: tr('注册新账号', 'Create an account'), forgot: tr('找回密码', 'Reset password'), reset: tr('设置新密码', 'Set a new password'), sent: tr('查收邮件', 'Check your email') }[mode];
-  const email = `<label class="f">${tr('邮箱', 'Email')}<input id="l-email" type="email" autocomplete="username" inputmode="email" value="${h(state.authEmail || '')}"></label>`;
+  const email = `<label class="f">${tr('邮箱', 'Email')}<input id="l-email" type="email" autocomplete="username" inputmode="email" value="${h(state.authEmail || store.get('hl.lastEmail', '') || '')}"></label>`;
   if (state.googleOn === undefined) { state.googleOn = false; cloudFetch('/auth/v1/settings', { headers: { apikey: state.cfg.key } }).then((r) => r.json()).then((j) => { if (j?.external?.google) { state.googleOn = true; if (!state.session) render(); } }).catch(() => {}); }
   // Google 登录：放 Google 自己的按钮（gsi.js）；它加载不了时，里面这个旧按钮照旧跳转登录
   const googleBox = state.googleOn && (mode === 'login' || mode === 'register') ? `<div class="gsi-slot"><a class="btn google-btn" href="${state.cfg.url.replace(/\/+$/, '')}/auth/v1/authorize?provider=google&redirect_to=${HERE}">${GOOGLE_G}${tr('使用 Google 账号登录', 'Continue with Google')}</a></div>` : '';
@@ -988,7 +1080,6 @@ function loginView() {
     ${langSwitch()}
     <div class="pl-head">${typeof plLoginHero === 'function' ? plLoginHero() : ''}<h1 style="margin:0">${tr('行星记账', 'Planet Ledger')}</h1>
     <div class="muted">${heading}</div></div>
-    ${state.notice ? `<p class="ok">${h(state.notice)}</p>` : ''}
     ${CLOUD.url ? '' : `<label class="f">${tr('Supabase 项目地址', 'Supabase project URL')}<input id="l-url" value="${h(c.url)}" placeholder="https://xxxx.supabase.co" autocomplete="off"></label>
     <label class="f">${tr('公开密钥（anon / publishable）', 'Public key (anon / publishable)')}<input id="l-key" type="password" value="${h(c.key)}" autocomplete="off"></label>`}
     ${sentBox}
@@ -1105,7 +1196,7 @@ function ledgerView() {
   }).join('') + (rest > 0 ? `<button class="btn hm-more" data-act="hm-more">${tr(`显示更早的 ${rest} 笔`, `Show ${rest} earlier`)}</button>` : '');
   // 预算已经是汇总卡片的第二页，不再单独放一张预算卡
   const extra = MOD.homeCards.map((f) => { try { return f(); } catch (e) { console.warn(e); return ''; } }).filter((x) => x && !x.includes('bud-home')).join('');
-  return `<div class="cols hm-home"><div class="grid sticky hm-head">${monthBar({ planet: true })}${summaryCard(totals)}${hmQuick()}${extra}</div>
+  return `<div class="cols hm-home"><div class="grid sticky hm-head">${monthBar({ planet: true })}${summaryCard(totals)}${hmQuickRow()}${extra}</div>
     <div class="grid hm-days">${list || (typeof emptyState === 'function' ? emptyState('receipt', tr('本月暂无账单', 'Nothing this month yet')) : `<div class="hm-empty muted">${hmSvg(ICONS.receipt.d)}<span>${tr('本月暂无账单', 'Nothing this month yet')}</span></div>`)}</div></div>`;
 }
 
@@ -1399,7 +1490,7 @@ app.addEventListener('click', async (ev) => {
   const act = el.dataset.act, v = el.dataset.v;
   if (act === 'close-backdrop' && ev.target !== el) return;
   switch (act) {
-    case 'mode': state.authEmail = document.getElementById('l-email')?.value.trim() || state.authEmail; state.authMode = v; state.authPass = null; state.error = ''; state.notice = ''; render(); break;
+    case 'mode': state.authEmail = document.getElementById('l-email')?.value.trim() || state.authEmail; state.authMode = v; state.authPass = null; state.error = ''; render(); break;
     case 'lang': setLang(v); break;
     case 'hm-card': store.set('hl.homeCard', Number(v) || 0); render(); break;
     case 'pw-eye': { const inp = document.getElementById(v); if (inp) { inp.type = inp.type === 'password' ? 'text' : 'password'; el.textContent = inp.type === 'password' ? tr('显示', 'Show') : tr('隐藏', 'Hide'); } break; }
@@ -1412,15 +1503,15 @@ app.addEventListener('click', async (ev) => {
         if (state.sentKind === 'recovery' && state.authMode === 'sent') await api('POST', '/auth/v1/recover?redirect_to=' + HERE, { email }, { auth: false });
         else await api('POST', '/auth/v1/resend?redirect_to=' + HERE, { type: 'signup', email }, { auth: false });
         state.authEmail = email; state.sentKind = state.sentKind === 'recovery' && state.authMode === 'sent' ? 'recovery' : 'signup';
-        state.authMode = 'sent'; state.unconfirmed = false; state.notice = tr('已重新发送。', 'Sent again.');
+        state.authMode = 'sent'; state.unconfirmed = false; notify(tr('已重新发送。', 'Sent again.'));
       } catch (e) { state.error = e.message; }
       state.loading = false; render(); break;
     }
     case 'auth-activated': {
       // 用注册时输的账号密码直接登录；还没激活就留在这页提示
       const email = state.authEmail, pass = state.authPass ?? '';
-      if (!pass) { state.authMode = 'login'; state.notice = tr('请输入密码登录。', 'Enter your password to sign in.'); render(); break; }
-      state.loading = true; state.error = ''; state.notice = ''; render();
+      if (!pass) { state.authMode = 'login'; notify(tr('请输入密码登录。', 'Enter your password to sign in.')); render(); break; }
+      state.loading = true; state.error = ''; render();
       try {
         const o = await api('POST', '/auth/v1/token?grant_type=password', { email, password: pass }, { auth: false });
         saveSession(o); state.authPass = null; state.loading = false; state.authMode = 'login'; await loadAll();
@@ -1435,7 +1526,7 @@ app.addEventListener('click', async (ev) => {
       }
       const email = val('l-email').trim(), pass = val('l-pass'), pass2 = val('l-pass2');
       if (mode !== 'reset') state.authEmail = email;
-      state.loading = true; state.error = ''; state.notice = ''; state.unconfirmed = false; render();
+      state.loading = true; state.error = ''; state.unconfirmed = false; render();
       try {
         if (mode !== 'reset' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error(tr('请填写正确的邮箱。', 'Please enter a valid email.'));
         if (mode !== 'forgot' && pass.length < 6) throw new Error(tr('密码至少 6 位。', 'Password needs at least 6 characters.'));
@@ -1450,7 +1541,7 @@ app.addEventListener('click', async (ev) => {
           if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(/same|different/i.test(j.msg || '') ? tr('新密码不可与旧密码相同。', 'New password must differ from the old one.') : res.status === 401 || res.status === 403 ? tr('链接已失效，请重新点击「忘记密码」。', 'The link has expired. Use "Forgot password" again.') : `${res.status} ${j.msg || ''}`); }
           const user = await res.json().catch(() => null);
           saveSession({ ...state.recover, user: user ?? state.recover.user });
-          state.recover = null; state.loading = false; state.authMode = 'login'; state.notice = tr('密码已修改，已登录。', 'Password changed. You\'re signed in.');
+          state.recover = null; state.loading = false; state.authMode = 'login'; notify(tr('密码已修改，已登录。', 'Password changed. You\'re signed in.'));
           await loadAll(); break;
         }
         const o = mode === 'register'
@@ -1470,10 +1561,9 @@ app.addEventListener('click', async (ev) => {
     case 'patch-cancel': state.patch = null; state.error = ''; render(); break;
     case 'patch-apply':
       state.loading = true; state.error = ''; render();
-      try { await applyPatch(); state.patch = null; state.notice = ''; } catch (e) { state.error = tr('未完成，可再次点击：', 'Not finished, try again: ') + e.message; }
+      try { await applyPatch(); state.patch = null; } catch (e) { state.error = tr('未完成，可再次点击：', 'Not finished, try again: ') + e.message; }
       state.loading = false; render(); break;
     case 'signout': if (await uiConfirm(tr('退出登录？', 'Sign out?'), { ok: tr('退出', 'Sign out'), danger: true })) signOut(); break;
-    case 'notice-x': state.notice = ''; render(); break;
     default: if (await aiAction(act, v) || await moreAction(act, v, el)) break;
       for (const f of MOD.actions) { if (await f(act, v, el)) break; }
       break; // 没人认领的按钮什么也不做（以前会掉下去刷新全部数据）
@@ -1583,10 +1673,10 @@ app.addEventListener('change', async (ev) => {
       state.session = null; state.recover = { ...tokens, user }; state.authEmail = user.email; state.authMode = 'reset'; render(); return;
     }
     saveSession({ ...tokens, user });
-    state.notice = p.get('type') === 'signup' ? tr('邮箱已确认，已登录。', 'Email confirmed. You\'re signed in.') : tr('已登录。', 'Signed in.');
+    notify(p.get('type') === 'signup' ? tr('邮箱已确认，已登录。', 'Email confirmed. You\'re signed in.') : tr('已登录。', 'Signed in.'));
     await loadAll();
   } catch {
-    state.authMode = 'login'; state.notice = tr('邮箱已确认，请登录。', 'Email confirmed. Please sign in.'); render();
+    state.authMode = 'login'; notify(tr('邮箱已确认，请登录。', 'Email confirmed. Please sign in.')); render();
   }
 })();
 render();

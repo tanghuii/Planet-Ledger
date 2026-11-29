@@ -18,6 +18,11 @@
 .hm-chip { display: inline-flex; align-items: center; gap: 6px; height: 37px; padding: 0 12px; border-radius: 999px; font-size: 14px; white-space: nowrap; }
 .hm-chip svg { width: 16px; height: 16px; fill: none; stroke: var(--primary); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .hm-chip i { font-style: normal; font-size: 11px; color: var(--muted); margin-left: 4px; }
+/* 换账本：左上角的账本名字能点，后面一个小 ▾（不跟着流光变透明） */
+.hm-lsw { cursor: pointer; border-radius: 10px; -webkit-tap-highlight-color: transparent; }
+.hm-lsw:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.hm-caret { font-style: normal; font-size: 14px; font-weight: 400; margin-left: 4px; -webkit-text-fill-color: var(--muted); color: var(--muted); vertical-align: 3px; }
+.hm-menu.hm-lmenu { left: 0; right: auto; }
 /* 切换账本的下拉 */
 .hm-menu-bg { position: fixed; inset: 0; z-index: 50; }
 .hm-menu {
@@ -90,6 +95,25 @@
 .hm-mrow .hm-lbl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hm-mrow b { font-family: var(--num-font); font-size: 20px; line-height: 28px; font-weight: 700; white-space: nowrap; }
 .hm-mrow svg { width: 28px; height: 28px; flex: none; }
+
+/* 顶栏的飞机按钮（打开行星旅行记账）：和搜索、日历一样的圆钮；有要处理的事时右上角一个小红点 */
+.hm-tripb { position: relative; text-decoration: none; }
+.hm-tripb svg { stroke-width: 1.5; }
+.hm-tripb .hm-dot { position: absolute; top: 6px; right: 6px; width: 9px; height: 9px; border-radius: 50%; background: var(--expense); box-shadow: 0 0 0 2px var(--bg); }
+
+/* 输入条轮播（见 app.js hmQuickRow）：一行两页，横向吸附，自动翻页时由脚本临时关掉吸附 */
+.hm-qc { min-width: 0; }
+.hm-qtrack { display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; border-radius: 999px; }
+.hm-qtrack::-webkit-scrollbar { display: none; }
+.hm-qtrack.hm-qmove { scroll-snap-type: none; }
+.hm-qtrack > .quick { flex: 0 0 100%; min-width: 0; box-sizing: border-box; margin: 0; scroll-snap-align: start; scroll-snap-stop: always; }
+.hm-qtrip { text-decoration: none; color: var(--text); padding-left: 7px; }
+.hm-qlogo { width: 28px; height: 28px; flex: none; border-radius: 50%; object-fit: cover; }
+.hm-qtxt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; }
+.hm-qgo { width: 34px; height: 34px; flex: none; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--primary) 14%, transparent); }
+.hm-qgo svg { width: 16px; height: 16px; fill: none; stroke: var(--primary); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.hm-qghost .hm-qph { flex: 1; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hm-qghost .send { display: grid; place-items: center; }
 
 /* 一句话记账输入条：App 里的星星和箭头 */
 .quick .spark { display: grid; place-items: center; }
@@ -194,6 +218,9 @@ div.hm-li { cursor: default; }
   .hm-home .hm-sum { margin: 6px 0; }
   .hm-home .quick { height: 42px; margin: 2px 0; padding: 0 4px 0 16px; gap: 10px; }
   .hm-home .quick input { font-size: 16px; padding: 0; }
+  .hm-home .hm-qc { margin: 2px 0; }
+  .hm-home .hm-qtrack > .quick { margin: 0; }
+  .hm-home .hm-qtrip { padding-left: 7px; }
   .hm-days { gap: 10px; padding-top: 8px; }
   .hm-days > .card { padding: 12px; }
   .hm-days .dayhead { padding: 0 2px 2px; }

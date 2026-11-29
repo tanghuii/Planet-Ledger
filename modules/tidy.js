@@ -19,7 +19,7 @@ const tdTagList = (t) => String(t.tags ?? '').split(' ').filter((x) => x.trim())
 function tdMinBy(list, f) { let best = null, bv = Infinity; for (const x of list) { const v = f(x); if (v < bv) { bv = v; best = x; } } return best; }
 function tdMaxBy(list, f) { let best = null, bv = -Infinity; for (const x of list) { const v = f(x); if (v > bv) { bv = v; best = x; } } return best; }
 function tdGroupBy(list, key) { const m = new Map(); for (const x of list) { const k = key(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); } return m; }
-const tdToast = (text) => { if (typeof edToast === 'function') edToast(text); else { state.notice = text; } };
+const tdToast = (text) => notify(text);
 const tdCat = (name) => (typeof catName === 'function' ? catName(name) : name);
 
 /** 银行品牌，顺序和手机端 Brands.all 一样（备注里提到的品牌认的是第一个对上的）。 */

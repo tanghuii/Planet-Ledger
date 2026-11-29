@@ -111,7 +111,7 @@ function bkView() {
         <button class="btn primary" data-act="bk-download">${tr('下载', 'Download')}</button></div>
       <div class="card grid"><div class="row" style="padding:0">${iconTile('document')}<div class="main"><div class="title">${tr('从备份恢复', 'Restore from backup')}</div><div class="sub">${tr('请选择 .json 备份文件', 'Pick a .json backup file')}</div></div></div>
         <label class="btn" style="text-align:center;cursor:pointer">${tr('选择文件', 'Choose file')}<input type="file" id="bk-file" accept=".json,application/json" hidden></label>
-        ${b.error && !b.peek ? `<p class="err" style="margin:0">${h(b.error)}</p>` : ''}${b.ok ? `<p class="ok">${h(b.ok)}</p>` : ''}</div>
+        ${b.error && !b.peek ? `<p class="err" style="margin:0">${h(b.error)}</p>` : ''}</div>
     </div></div>${peek}`;
 }
 
@@ -122,12 +122,12 @@ MOD.actions.push(async (act) => {
   if (!act.startsWith('bk-')) return false;
   const b = bkState();
   switch (act) {
-    case 'bk-download': b.error = ''; b.ok = ''; try { if (await bkDownload()) b.ok = tr('已下载', 'Downloaded'); } catch (e) { b.error = e.message; } break;
+    case 'bk-download': b.error = ''; try { if (await bkDownload()) notify(tr('已下载', 'Downloaded')); } catch (e) { b.error = e.message; } break;
     case 'bk-cancel': if (b.busy) return true; b.peek = null; b.error = ''; break;
     case 'bk-restore':
       if (b.busy || !b.peek) return true;
       b.busy = true; b.error = ''; render();
-      try { await bkRestore(b.peek); b.peek = null; b.ok = tr('已恢复', 'Restored'); } catch (e) { b.error = (isNetworkError(e) ? tr('需联网才能恢复：', 'Restore needs a connection: ') : tr('恢复未完成，请再次点击：', 'Restore incomplete, tap again: ')) + e.message; }
+      try { await bkRestore(b.peek); b.peek = null; notify(tr('已恢复', 'Restored')); } catch (e) { b.error = (isNetworkError(e) ? tr('需联网才能恢复：', 'Restore needs a connection: ') : tr('恢复未完成，请再次点击：', 'Restore incomplete, tap again: ')) + e.message; }
       b.busy = false; break;
     default: return false;
   }
@@ -137,7 +137,7 @@ MOD.actions.push(async (act) => {
 MOD.changes.push(async (ev) => {
   if (ev.target.id !== 'bk-file') return false;
   const f = ev.target.files?.[0], b = bkState();
-  b.error = ''; b.ok = ''; b.peek = null;
+  b.error = ''; b.peek = null;
   if (f) { try { b.peek = bkPeek(await f.text()); } catch (e) { b.error = e.message; } }
   render();
   return true;
