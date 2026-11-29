@@ -92,7 +92,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* 登录页这类文字链接：不加玻璃底，主题色文字即可看出能点 */
 .btn.link.plain { border: 0; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; padding: 4px 6px !important; font-weight: 500; }
 .btn.link.plain:hover { text-decoration: underline; text-underline-offset: 3px; }
-.btn.link.dl-app { display: block; margin: 0 auto; text-align: center; text-decoration: none; }
+.btn.link.dl-app { text-align: center; text-decoration: none; }
 .btn.danger { color: var(--expense); }
 .btn:disabled { opacity: .5; cursor: default; }
 .muted { color: var(--muted); } .small { font-size: 12px; } .right { text-align: right; }

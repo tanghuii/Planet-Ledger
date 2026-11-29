@@ -1006,8 +1006,10 @@ function loginView() {
         : `<button class="btn link plain" data-act="mode" data-v="login" ${dis}>${tr('返回登录', 'Back to sign in')}</button>`}
     </div>
     ${IS_ANDROID ? `<a class="btn open-app" href="intent://open#Intent;scheme=huiledger;package=app.jizhang;end">${tr('App 中打开', 'Open in app')}</a>` : ''}
-    ${STANDALONE && !IS_ANDROID ? '' : `<a class="btn link plain dl-app" href="download/">${tr('下载 App', 'Get the app')}</a>`}
-    <a class="btn link plain" href="privacy.html" style="font-size:12px">${tr('隐私政策', 'Privacy policy')}</a>
+    <div class="between" style="justify-content:center">
+      ${STANDALONE && !IS_ANDROID ? '' : `<a class="btn link plain dl-app" href="download/">${tr('下载 App', 'Get the app')}</a>`}
+      <a class="btn link plain" href="privacy.html" style="text-decoration:none">${tr('隐私政策', 'Privacy policy')}</a>
+    </div>
     <a class="card click trip-entry" href="trip/"><span class="tile"><img src="icons/trip-180.png" alt=""></span><div><b>${tr('行星旅行记账', 'Planet Trip Split')}</b><div class="muted small">${tr('多人共同记账，旅行结束一键结算', 'Shared trip expenses, settled in one tap')}</div></div><span class="muted">›</span></a>
   </div></div>`;
 }
