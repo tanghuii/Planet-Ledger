@@ -5,18 +5,18 @@ const CATS = [
   { k: 'food', n: '餐饮', e: 'Food', c: '#FF8A5B', i: '<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 3c-2.2 2-2.2 6 0 8v10"/>', s: [
     { k: 'meal', n: '正餐', e: 'Meals', w: /正餐|晚餐|午餐|晚饭|午饭|大餐|饭店|餐厅|火锅|烧烤|restaurant|dinner|lunch/i },
     { k: 'snack', n: '快餐小吃', e: 'Snacks', i: '<path d="M4 10h16l-1.5 9h-13zM8 10l1-5M16 10l-1-5"/>', w: /快餐|小吃|汉堡|麦当劳|肯德基|kebab|döner|披萨|pizza|面包|早餐/i },
-    { k: 'coffee', n: '咖啡饮品', e: 'Coffee & drinks', i: '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 11h1.5a2.5 2.5 0 0 1 0 5H16M8 3v3M12 3v3"/>', w: /咖啡|奶茶|饮料|果汁|coffee|café|starbucks|星巴克/i },
+    { k: 'coffee', n: '咖啡饮品', e: 'Coffee', i: '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 11h1.5a2.5 2.5 0 0 1 0 5H16M8 3v3M12 3v3"/>', w: /咖啡|奶茶|饮料|果汁|coffee|café|starbucks|星巴克/i },
     { k: 'bar', n: '酒吧', e: 'Bars', i: '<path d="M6 4h12l-6 8zM12 12v7M8 20h8"/>', w: /酒吧|啤酒|红酒|鸡尾酒|\bbar\b|pub|beer|wine/i },
     { k: 'market', n: '超市', e: 'Groceries', i: '<path d="M3 4h2l2.4 10.5h10L19 7H6"/><circle cx="9" cy="19" r="1.3"/><circle cx="17" cy="19" r="1.3"/>', w: /超市|便利店|采购|lidl|aldi|rewe|edeka|carrefour|albert heijn|spar/i },
   ], w: /餐|饭|吃|午|晚|早|菜|火锅|烧烤|restaurant|lunch|dinner|brunch/i },
   { k: 'move', n: '交通', e: 'Transport', c: '#4FA3FF', i: '<rect x="4" y="4" width="16" height="13" rx="3"/><path d="M4 11h16M8 21l-1-4M16 21l1-4"/>', s: [
     { k: 'flight', n: '飞机', e: 'Flights', i: '<path d="M12 2.5c.8 0 1.3.9 1.3 2v4.7l7.2 4.3v1.9l-7.2-2.2v4.3l2 1.5v1.3L12 19.4l-3.3.9v-1.3l2-1.5v-4.3l-7.2 2.2v-1.9l7.2-4.3V4.5c0-1.1.5-2 1.3-2z"/>', w: /机票|航班|飞机|值机|行李托运|flight|airline|ryanair|easyjet|klm|lufthansa/i },
     { k: 'train', n: '火车', e: 'Trains', i: '<rect x="6" y="3" width="12" height="14" rx="3"/><path d="M6 11h12M9 21l1.5-4M15 21l-1.5-4"/>', w: /火车|高铁|动车|铁路|列车|ICE|TGV|\bIC\b|eurostar|thalys|\bdb\b|\bns\b|sncf|train/i },
-    { k: 'transit', n: '公交地铁', e: 'Public transit', i: '<rect x="5" y="3" width="14" height="14" rx="4"/><path d="M5 10h14M9 21l1-4M15 21l-1-4"/>', w: /公交|地铁|巴士|大巴|轻轨|电车|U-?Bahn|S-?Bahn|metro|bus|tram|ov-chipkaart|交通卡/i },
+    { k: 'transit', n: '公交地铁', e: 'Transit', i: '<rect x="5" y="3" width="14" height="14" rx="4"/><path d="M5 10h14M9 21l1-4M15 21l-1-4"/>', w: /公交|地铁|巴士|大巴|轻轨|电车|U-?Bahn|S-?Bahn|metro|bus|tram|ov-chipkaart|交通卡/i },
     { k: 'taxi', n: '出租车', e: 'Taxis', i: '<path d="M5 16v-4l2-5h10l2 5v4z"/><path d="M5 16v2M19 16v2M9.5 4h5"/>', w: /出租|打车|网约车|滴滴|uber|bolt|taxi|cab/i },
-    { k: 'rental', n: '租车', e: 'Car rental', i: '<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2 2M14 9l2 2"/>', w: /租车|rental|hertz|sixt|europcar|avis/i },
+    { k: 'rental', n: '租车', e: 'Car hire', i: '<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2 2M14 9l2 2"/>', w: /租车|rental|hertz|sixt|europcar|avis/i },
     { k: 'fuel', n: '加油', e: 'Fuel', i: '<path d="M5 20V5h9v15M4 20h11M5 10h9M14 8l3 2v7a1.5 1.5 0 0 0 3 0V9l-3-3"/>', w: /加油|油费|汽油|充电|fuel|gas|petrol|tank/i },
-    { k: 'parking', n: '停车过路', e: 'Parking & tolls', i: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M10 16V8h3a2.5 2.5 0 0 1 0 5h-3"/>', w: /停车|过路|高速费|路费|vignette|toll|parking/i },
+    { k: 'parking', n: '停车过路', e: 'Parking', i: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M10 16V8h3a2.5 2.5 0 0 1 0 5h-3"/>', w: /停车|过路|高速费|路费|vignette|toll|parking/i },
     { k: 'ferry', n: '轮渡', e: 'Ferries', i: '<path d="M3 17c2 1.5 4 1.5 6 0s4-1.5 6 0 4 1.5 6 0M5 14l1-5h12l1 5M9 9V5h6v4"/>', w: /轮渡|渡轮|游船|ferry|boat/i },
   ] },
   { k: 'stay', n: '住宿', e: 'Lodging', c: '#8C7BFF', i: '<path d="M3 19V6M3 14h18v5M21 14a3 3 0 0 0-3-3h-7v3"/><circle cx="7" cy="10.5" r="1.6"/>', s: [
@@ -428,40 +428,75 @@ function catGrid(m) {
   return `<div class="ed-box"><div class="ed-cats" style="--cols:${CATS.length}">${cells}${catArc(m)}</div></div>`;
 }
 /**
- * 细分在大分类图标旁边排成半圆：左半边的图标往右开、右半边的往左开（竖屏上下的地方多，弧沿竖直方向展开，不会出屏）。
- * 按第几列定方向，不靠量位置（小程序里量到的位置常常是旧的）。room：图标上下各有多少地方，半径不超过它；太挤时两圈。
+ * 细分在大分类图标旁边排成竖着的半圆：左半边的图标往右开「)」、右半边的往左开「(」（竖屏上下的地方多）。
+ * 放得下就排一段弧：半径按个数定（相邻约 66，至少 84），交通的 8 个也是一段。
+ * 上下的地方不够一段弧时，才改成里外两段同心弧——先排小弧（半径 84），再排大弧（大 66，放不下再往外挪），
+ * 两段怎么分取两边间距最接近的分法。每段都从上到下、两端各一个、中间等分。
+ * room：图标上下能伸多远（取较小的一边）；弧伸出去了就两端对称收窄，收窄后放不下就把那段弧再往外挪。
+ * 返回相对图标中心的 [x, y]（y 朝下），先里弧、后外弧。
  */
-function arcToward(n, right, room = 220) {
-  const DEG = Math.PI / 180, GAP = 62, SPAN = 180, MIN = 84;
-  const maxR = Math.max(MIN + 20, Math.min(room - 30, 190));
-  // 一圈放不下就分里外两圈（外圈多放一些）
-  const need = n > 1 ? GAP * (n - 1) / (SPAN * DEG) : MIN;
-  const rings = need > maxR && n > 4 ? [Math.ceil(n * 0.42), n - Math.ceil(n * 0.42)] : [n];
-  const radii = rings.length === 1 ? [Math.min(maxR, Math.max(MIN, need))] : [Math.max(MIN, maxR - 64), maxR];
+function arcSpots(n, right, room = 260) {
+  const PI = Math.PI, GAP = 66, R1 = 84;
+  const spanOf = (R) => (R <= room ? PI : 2 * Math.asin(Math.max(0, Math.min(1, room / R))));
+  const cap = (R) => Math.floor(spanOf(R) * R / GAP + 1e-6) + 1;
+  const fit = (m, from) => { let R = from; while (cap(R) < m && R < 320) R += 2; return R; };
+  // 一段弧放得下就一段（半径按个数定，相邻约 66）；上下的地方不够了才改成里外两段
+  const single = Math.max(R1, n > 1 ? GAP * (n - 1) / PI : R1);
+  let rings;
+  if (n <= 2 || single <= room) rings = [[n, single]];
+  else {
+    let best = null;
+    for (let k = 2; k <= Math.min(5, n - 2); k++) {
+      const ri = fit(k, R1), ro = fit(n - k, ri + GAP);
+      const gi = spanOf(ri) * ri / (k - 1), go = spanOf(ro) * ro / (n - k - 1), diff = Math.abs(gi - go);
+      if (gi < GAP - 1 || go < GAP - 1) continue;
+      if (!best || ro < best.ro - 8 || (Math.abs(ro - best.ro) <= 8 && diff < best.diff)) best = { k, ri, ro, diff };
+    }
+    best ??= { k: Math.min(5, n - 2), ri: R1, ro: fit(n - Math.min(5, n - 2), R1 + GAP) };
+    rings = [[best.k, best.ri], [n - best.k, best.ro]];
+  }
   const out = [];
-  rings.forEach((m, ri) => {
-    const R = radii[ri];
-    // 两圈时内圈少画一点弧，免得和中心图标挤在一起
-    const span = rings.length > 1 && ri === 0 ? 150 : SPAN;
+  for (const [m, R] of rings) {
+    const span = spanOf(R);
     for (let i = 0; i < m; i++) {
-      const f = m > 1 ? i / (m - 1) : 0.5, a = (-span / 2 + f * span) * DEG;   // 从上往下
+      const a = m > 1 ? -span / 2 + (i / (m - 1)) * span : 0;   // 从上（-90°）到下（+90°）
       out.push([Math.round((right ? 1 : -1) * R * Math.cos(a)), Math.round(R * Math.sin(a))]);
     }
-  });
+  }
   return out;
+}
+/** 图标上下各有多少地方（减去细分按钮的上半 21、下半连字 38），取较小的一边。量不到时按 260 算。 */
+function arcRoom(tile, card) {
+  if (!tile || !tile.height || !card || !card.height) return 260;
+  const cy = tile.top + tile.height / 2, top = Math.max(card.top, 0), bottom = Math.min(card.bottom, innerHeight);
+  return Math.max(120, Math.min(cy - top - 21, bottom - cy - 38));
+}
+/**
+ * 画完以后按实际位置再排一遍（地方不够时弧要收窄）。小程序里刚画的节点要等页面量完（window.__measure，异步）。
+ */
+function arcPlace() {
+  const arc = app.querySelector('.ed-arc'), m = S.m;
+  if (!arc || !m?.arc) return;
+  const c = catOf(m.arc), tile = app.querySelector(`.ed-cat[data-v="${c.k}"] .tile`), card = app.querySelector('.modal .card');
+  if (!tile || !card) return;
+  const place = () => {
+    if (!arc.isConnected) return;
+    const room = arcRoom(tile.getBoundingClientRect(), card.getBoundingClientRect());
+    const bs = arc.querySelectorAll('.ed-arc-b'), spots = arcSpots(bs.length, CATS.indexOf(c) < CATS.length / 2, room);
+    bs.forEach((b, k) => {
+      const x = spots[k][0] + 'px', y = spots[k][1] + 'px';
+      if (b.style.getPropertyValue('--x') !== x) b.style.setProperty('--x', x);
+      if (b.style.getPropertyValue('--y') !== y) b.style.setProperty('--y', y);
+    });
+  };
+  if (typeof window.__measure === 'function') setTimeout(() => { if (arc.isConnected) window.__measure([tile, card]).then(place); }, 0); else place();
 }
 function catArc(m) {
   if (!m.arc) return '';
   const c = catOf(m.arc), col = CATS.indexOf(c), cols = CATS.length;
-  const gr = app.querySelector('.ed-cats')?.getBoundingClientRect(), gridW = gr?.width || Math.min(innerWidth, 520) - 54;
-  const cxv = (gr?.left ?? 27) + (col + 0.5) * gridW / cols;
-  const card = app.querySelector('.modal .card')?.getBoundingClientRect() ?? { left: 0, right: innerWidth, top: 0, bottom: innerHeight };
-  const tile = app.querySelector(`.ed-cat[data-v="${c.k}"] .tile`)?.getBoundingClientRect();
-  const cyv = tile ? tile.top + tile.height / 2 : (gr?.top ?? 300) + 22;
-  // 上下各有多少地方：量得到就按弹窗的上下边算，量不到就按一个常见的高度
-  const top = Math.max(card.top || 0, 0), bottom = Math.min(card.bottom || innerHeight, innerHeight);
-  const room = tile && bottom > top ? Math.min(cyv - top, bottom - cyv) + 40 : 220;
-  const spots = arcToward(c.s.length, col < cols / 2, Math.max(room, 150));
+  // 先按上次画的位置估地方（画完 arcPlace 再按实际位置量一次）
+  const room = arcRoom(app.querySelector(`.ed-cat[data-v="${c.k}"] .tile`)?.getBoundingClientRect(), app.querySelector('.modal .card')?.getBoundingClientRect());
+  const spots = arcSpots(c.s.length, col < cols / 2, room);
   const bubbles = c.s.slice(0, spots.length).map((x, k) => {
     const [px, py] = spots[k];
     return `<button class="ed-arc-b${m.sub === x.k ? ' on' : ''}" data-act="sub" data-v="${x.k}" style="--x:${px}px;--y:${py}px;--d:${k * 28}ms"><span class="tile" style="background:${subColor(c, x)}">${svg(x.i ?? c.i)}</span><span>${h(x.n)}</span></button>`;
@@ -634,6 +669,7 @@ function render() {
   const mc = app.querySelector('.modal .card');
   if (mc) mc.scrollTop = sc;
   document.body.style.overflow = S.m ? 'hidden' : '';
+  arcPlace();
   noteForLedger();
 }
 /**

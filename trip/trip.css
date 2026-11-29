@@ -256,3 +256,6 @@
 .gsi-slot > .btn { flex: 1; }
 /* 登录页：按钮下面的「没有账号？注册 · 忘记密码」 */
 .gate-links { display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; }
+/* 细分圆弧的名字：英文稍长（Experiences、Local goods），给宽一点 */
+.ed-arc-b { width: 76px; }
+.ed-arc-b span:last-child { max-width: 76px; }
