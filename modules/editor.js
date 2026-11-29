@@ -214,9 +214,10 @@ function edCats(e) {
 const edSheetW = () => Math.min(window.innerWidth || 390, 520);
 const edCols = () => (edSheetW() >= 350 ? 7 : 6);
 /**
- * 点一个一级分类，它的子分类从这个图标周围弹出来，排在一段半圆弧上（和 App 的 EditArc.kt 一个算法）：
- * 圆心是这个图标的中心；只画一段 180° 的弧，子分类再多也只把半径放大，不加第二圈，可以盖住备注、相邻的分类。
- * 弧朝哪边开看图标在记账弹窗里的位置（edArcSide）。位置用 --x / --y（相对图标中心的像素）交给 CSS，弹出的动画也在 CSS 里（.ed-arc）。
+ * 点一个一级分类，它的子分类从这个图标周围弹出来，排在半圆弧上（和 App 的 EditArc.kt 一个算法）：
+ * 圆心是这个图标的中心，弧是 180°。子分类少就排一段弧；多到一段弧会出弹窗时，改排里外两段（小弧在里、大弧在外），
+ * 可以盖住备注、相邻的分类。弧朝哪边开看图标在记账弹窗里的位置（edArcSide）。
+ * 位置用 --x / --y（相对图标中心的像素）交给 CSS，弹出的动画也在 CSS 里（.ed-arc）。
  */
 /** 弧朝哪边：图标在弹窗左 1/3 → 右边「)」，右 1/3 → 左边「(」，中间 1/3 → 在上半部分往下「U」、在下半部分往上「∩」。box 是弹窗看得见的那块。 */
 function edArcSide(cx, cy, box) {
@@ -224,28 +225,60 @@ function edArcSide(cx, cy, box) {
   return fx < 1 / 3 ? 'right' : fx > 2 / 3 ? 'left' : cy < (box.top + box.bottom) / 2 ? 'down' : 'up';
 }
 /**
- * n 个子分类在 side 那边的半圆弧上的位置（相对圆心的 [x, y]，y 朝下）：两端各一个、中间等分，只有一个就放正中。
- * 半径保证相邻两个隔开约 66 像素：R = max(84, 66 × (n − 1) / π)。顺序：左右两边的弧从上到下，上下的弧从左到右。
+ * 弧往两边能伸多远还不出弹窗（半径方向的上限）：上下的弧看左右离边多远，左右的弧看上下离边多远，
+ * 减去子分类按钮的半宽 / 上半 / 下半（29 / 21 / 38）。
  */
-function edArcSpots(n, side) {
-  const DEG = Math.PI / 180, GAP = 66, SPAN = 180;
-  const base = { right: 0, down: 90, left: 180, up: 270 }[side] ?? 90;
-  const R = Math.max(84, n > 1 ? GAP * (n - 1) / (SPAN * DEG) : 84);
-  const out = [];
-  for (let i = 0; i < n; i++) {
-    const f = n > 1 ? i / (n - 1) : 0.5;
-    // 右边：-90°（上）→ 90°（下）；左边：270°（上）→ 90°（下）；下面：180°（左）→ 0°（右）；上面：180°（左）→ 360°（右）
-    const t = (side === 'right' || side === 'up' ? base - SPAN / 2 + f * SPAN : base + SPAN / 2 - f * SPAN) * DEG;
-    out.push([Math.round(R * Math.cos(t)), Math.round(R * Math.sin(t))]);
+function edArcRoom(cx, cy, box, side) {
+  const l = cx - box.left - 29, r = box.right - cx - 29, t = cy - box.top - 21, b = box.bottom - cy - 38;
+  return side === 'right' || side === 'left' ? Math.min(t, b) : Math.min(l, r);
+}
+/**
+ * n 个子分类在 side 那边的位置（相对圆心的 [x, y]，y 朝下）。每段弧两端各一个、中间等分，只有一个就放正中；
+ * 相邻两个隔开约 66 像素，所以一段 180° 弧的半径 R = max(84, 66 × (段上个数 − 1) / π)。
+ * 一段弧会伸出弹窗（R > room）时，改排里外两段：外弧比里弧大 66；哪段伸出去了，就只取不出去的那部分弧（两端收窄，仍左右对称）。
+ * 两段怎么分取外弧最小的分法；两段也放不下就照样排两段 180° 的弧。先排里弧、再排外弧；
+ * 每段的顺序：左右两边的弧从上到下，上下的弧从左到右。
+ */
+function edArcSpots(n, side, room = Infinity) {
+  const GAP = 66, MIN = 84, PI = Math.PI, rOf = (m) => Math.max(MIN, m > 1 ? GAP * (m - 1) / PI : MIN);
+  // 半径 R 的弧能张开多大（弧度）、能排几个
+  const spanOf = (R) => (R <= room ? PI : 2 * Math.asin(Math.max(0, room) / R));
+  const capOf = (R) => Math.floor(spanOf(R) * R / GAP + 1e-6) + 1;
+  const fit = (m, from) => { for (let R = Math.max(from, rOf(Math.min(m, 2))); R <= 400; R++) if (capOf(R) >= m) return R; return 0; };
+  let rings = [[n, rOf(n), PI]];
+  if (n > 2 && rOf(n) > room) {
+    let best = null;
+    for (let k = 1; k < n; k++) {
+      const ri = fit(k, MIN), ro = ri && fit(n - k, ri + GAP);
+      if (!ro) continue;
+      const li = spanOf(ri) * ri, lo = spanOf(ro) * ro, even = Math.abs(k - n * li / (li + lo));
+      if (!best || ro < best.ro || (ro === best.ro && even < best.even)) best = { k, ri, ro, even };
+    }
+    if (best) rings = [[best.k, best.ri, spanOf(best.ri)], [n - best.k, best.ro, spanOf(best.ro)]];
+    else {
+      const ri = rOf(Math.min(5, n - 1)), ro = Math.max(ri + GAP, rOf(n - Math.min(5, n - 1)));
+      if (ro < rOf(n)) rings = [[Math.min(5, n - 1), ri, PI], [n - Math.min(5, n - 1), ro, PI]];
+    }
+  }
+  const base = { right: 0, down: 0.5, left: 1, up: 1.5 }[side] ?? 0.5, out = [];
+  for (const [m, R, span] of rings) {
+    for (let i = 0; i < m; i++) {
+      const f = m > 1 ? i / (m - 1) : 0.5;
+      // 右边：-90°（上）→ 90°（下）；左边：270°（上）→ 90°（下）；下面：180°（左）→ 0°（右）；上面：180°（左）→ 360°（右）
+      const t = side === 'right' || side === 'up' ? base * PI - span / 2 + f * span : base * PI + span / 2 - f * span;
+      out.push([Math.round(R * Math.cos(t)), Math.round(R * Math.sin(t))]);
+    }
   }
   return out;
 }
 function edArc(e, tops, top, subs, leafId) {
   if (!top || e._arc !== top.id || !subs.length) return '';
   const cols = edCols(), i = tops.indexOf(top), col = i % cols, row = Math.floor(i / cols);
-  // 先按第几列估一个朝向（上次量过就用量到的），画出来以后 edArcPlace 再按实际位置量一次、不对就改
-  const fx = (col + 0.5) / cols, side = e._arcSide?.[top.id] ?? (fx < 1 / 3 ? 'right' : fx > 2 / 3 ? 'left' : 'down');
-  const spots = edArcSpots(subs.length, side);
+  // 先按第几列估朝向和地方够不够（上次量过就用量到的），画出来以后 edArcPlace 再按实际位置量一次、不对就改
+  const fx = (col + 0.5) / cols, W = edSheetW(), cx = fx * W, est = { side: fx < 1 / 3 ? 'right' : fx > 2 / 3 ? 'left' : 'down' };
+  est.room = est.side === 'down' ? Math.min(cx, W - cx) - 29 : Infinity;
+  const { side, room } = e._arcAt?.[top.id] ?? est;
+  const spots = edArcSpots(subs.length, side, room);
   const bubbles = subs.map((c, k) => {
     const [x, y] = spots[k];
     return `<button class="ed-arc-b${c.id === leafId ? ' on' : ''}" data-act="ed-sub" data-v="${c.id}" style="--x:${x}px;--y:${y}px;--d:${k * 28}ms">${catTile(c)}<span>${h(edCatName(c))}</span></button>`;
@@ -256,7 +289,7 @@ function edArc(e, tops, top, subs, leafId) {
 }
 /**
  * 画完以后量一下：圆心 = 点的那个一级分类图标的中心，弹窗看得见的那块 = 记账弹窗和屏幕的交集。
- * 朝向和估的不一样就把子分类挪到对的位置（同步改，还没画到屏幕上，看不出来）；记下来，下次打开直接画对。
+ * 按量到的朝向和地方重排一遍，和画的不一样就挪过去（同步改，还没画到屏幕上，看不出来）；记下来，下次打开直接画对。
  * 小程序里要先让页面量一下（异步），量完再改。
  */
 function edArcPlace() {
@@ -269,14 +302,18 @@ function edArcPlace() {
     const t = tile.getBoundingClientRect(), s = sheet.getBoundingClientRect();
     if (!t.width || !s.width) return;
     const box = { left: Math.max(0, s.left), right: Math.min(window.innerWidth, s.right), top: Math.max(0, s.top), bottom: Math.min(window.innerHeight, s.bottom) };
-    const side = edArcSide(t.left + t.width / 2, t.top + t.height / 2, box);
-    (e._arcSide ??= {})[e._arc] = side;
-    if (arc.dataset.side === side) return;
-    arc.dataset.side = side;
-    const bs = arc.querySelectorAll('.ed-arc-b'), spots = edArcSpots(bs.length, side);
-    bs.forEach((b, k) => { b.style.setProperty('--x', spots[k][0] + 'px'); b.style.setProperty('--y', spots[k][1] + 'px'); });
+    const cx = t.left + t.width / 2, cy = t.top + t.height / 2, side = edArcSide(cx, cy, box), room = edArcRoom(cx, cy, box, side);
+    (e._arcAt ??= {})[e._arc] = { side, room };
+    if (arc.dataset.side !== side) arc.dataset.side = side;
+    const bs = arc.querySelectorAll('.ed-arc-b'), spots = edArcSpots(bs.length, side, room);
+    bs.forEach((b, k) => {
+      const x = spots[k][0] + 'px', y = spots[k][1] + 'px';
+      if (b.style.getPropertyValue('--x') !== x) b.style.setProperty('--x', x);
+      if (b.style.getPropertyValue('--y') !== y) b.style.setProperty('--y', y);
+    });
   };
-  if (typeof window.__measure === 'function') window.__measure([tile, sheet]).then(place); else place();
+  // 小程序：刚画的节点要等这一轮刷到页面上（微任务里）才量得到，所以放到下一轮再量
+  if (typeof window.__measure === 'function') setTimeout(() => { if (arc.isConnected) window.__measure([tile, sheet]).then(place); }, 0); else place();
 }
 function edDayName(day) {
   const t = today();
