@@ -795,6 +795,36 @@ function hmWorthPage() {
     ${pending > 0 ? `<div class="amber hm-rl">${tr(`其中待报销 ${money(pending)}`, `Incl. ${money(pending)} to claim`)}</div>` : ''}</section>`;
 }
 
+/**
+ * 行星旅行记账的卡片（「我的」页；小程序的首页也用它，见 miniprogram/tools/build-mp.js）。
+ * 一行是图标、标题和「新建」「加入」两个小按钮；有账本时下面再一行最近的账本。点哪儿都是 trip/… 链接：
+ *   trip/  打开旅行记账    trip/?m=new  新建账本    trip/?m=join  输入编号加入    trip/?id=…  打开那个账本
+ * 最近的账本、小红点：旅行记账那一页每次画完把摘要存在本机（trip.summary、trip.attn，见 web/trip/trip.js 的 noteForLedger）。
+ */
+const TRIP_PLANE = 'M12 2c.8 0 1.3.9 1.3 2v5.2l7.7 4.6v2l-7.7-2.3v4.6l2.2 1.6V21L12 20.1 8.5 21v-1.3l2.2-1.6v-4.6L3 15.8v-2l7.7-4.6V4c0-1.1.5-2 1.3-2z';
+function tripCard() {
+  const s = store.get('trip.summary', null), attn = !!store.get('trip.attn', false);
+  let row = '';
+  if (s && s.name) {
+    const flags = (Array.isArray(s.dest) ? s.dest : []).slice(0, 3).map(destFlag).join('');
+    const n = Number(s.members) || 0;
+    const due = Number(s.due) > 0 ? tr(`我应付 ${s.amt}`, `I owe ${s.amt}`) : Number(s.get) > 0 ? tr(`我应收 ${s.amt}`, `I'm owed ${s.amt}`) : tr('已结清', 'All settled');
+    row = `<a class="trip-card-row" href="trip/?id=${encodeURIComponent(s.id)}">${planetSvg(s.planet || 'earth', { px: 26, spin: false })}
+      <span class="trip-card-main"><b>${flags}${flags ? ' ' : ''}${h(s.name)}</b><span>${tr(`${n} 人`, `${n} ${n === 1 ? 'person' : 'people'}`)}</span></span>
+      <span class="trip-card-due${Number(s.due) > 0 ? ' owe' : ''}">${h(due)}</span></a>`;
+  }
+  return `<div class="card cc trip-card">
+    <div class="trip-card-top">
+      <a class="trip-card-head" href="trip/" aria-label="${tr('行星旅行记账', 'Planet Trip Split')}">
+        <span class="trip-card-art">${planetSvg(PLANET_BRAND, { px: 38, spin: false })}<svg class="trip-card-plane" viewBox="0 0 24 24" aria-hidden="true"><path d="${TRIP_PLANE}" fill="#fff"/></svg></span>
+        <span class="trip-card-txt"><b>${tr('行星旅行记账', 'Planet Trip Split')}${attn ? '<i class="trip-card-dot"></i>' : ''}</b><span>${tr('多人记账，一键结算', 'Split trip costs, settle in one tap')}</span></span>
+      </a>
+      <a class="trip-card-btn new" href="trip/?m=new">${tr('＋ 新建', '＋ New')}</a><a class="trip-card-btn" href="trip/?m=join">${tr('加入', 'Join')}</a>
+    </div>
+    ${row}
+  </div>`;
+}
+
 /** "我的"页：个人卡片（记了几天、几笔、本月结余），下面一格一个功能入口，四列，和 App 一样。 */
 function meView() {
   // 显示用户名（点一下改，和手机同步），不显示邮箱和本人姓名
@@ -828,8 +858,7 @@ function meView() {
       <div class="hm-prow">${typeof plAvatar === 'function' ? plAvatar() : `<div class="hm-av">${tr('我', 'Me')}</div>`}<div class="hm-grow"><button class="hm-name" data-act="hm-nick"><span>${h(name)}</span>${hmSvg(ICONS.pencil.d)}</button><div class="muted hm-lname">${h(state.data.ledger.get(state.ledgerId)?.name ?? '')}</div></div></div>
       <div class="hm-stats">${stats.map(([v, l]) => `<div><b class="num">${h(v)}</b><span class="muted">${l}</span></div>`).join('')}</div>
     </div>
-    <div class="card hm-gridcard"><div class="hm-grid">${items.map(cell).join('')}</div></div>
-    <a class="card hm-sc-card hm-trip" href="trip/"><span class="tile"><img src="icons/trip-180.png" alt=""></span><span class="hm-grow"><b>${tr('行星旅行记账', 'Planet Trip Split')}</b><span class="muted hm-sub2">${tr('多人共同记账，旅行结束一键结算', 'Shared trip expenses, settled in one tap')}</span></span>${hmSvg(ICONS.forward.d, 'hm-chev')}</a>
+    ${tripCard()}<div class="card hm-gridcard"><div class="hm-grid">${items.map(cell).join('')}</div></div>
   </div>`;
 }
 

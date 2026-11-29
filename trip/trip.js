@@ -1095,4 +1095,24 @@ window.addEventListener('hashchange', fromHash);
   if (C.session) await afterLogin();
   render();
   if (linked) toast(linked === 'signup' ? tr('邮箱已激活，已登录。', 'Email activated. You are signed in.') : tr(`已登录：${myName()}`, `Signed in as ${myName()}`));
+  openFromQuery();
 })();
+
+/**
+ * 从行星记账「我的」页的旅行记账卡片点进来时，网址上带着要去哪儿：?m=new 新建账本、?m=join 输入编号加入、?id=… 打开那个账本。
+ * 用完把参数从地址栏抹掉（刷新不会再弹一次）；没登录时停在登录页。小程序里走的是 @mp-trip.js 的 mpTripEnter，这里不管。
+ */
+function openFromQuery() {
+  const q = new URLSearchParams(location.search), m = q.get('m'), id = q.get('id');
+  if (!m && !id) return;
+  history.replaceState(null, '', location.pathname + location.hash);
+  if (!C.session) return;
+  if (id && S.trips.some((t) => t.id === id)) { S.tid = id; S.tab = 'bills'; render(); scrollTo(0, 0); return; }
+  if (m === 'new' || m === 'join') {
+    const b = document.createElement('button');
+    b.setAttribute('data-act', m === 'new' ? 'new-trip' : 'join-num');
+    app.appendChild(b);
+    b.dispatchEvent(new Event('click', { bubbles: true, cancelable: true }));
+    b.remove();
+  }
+}
