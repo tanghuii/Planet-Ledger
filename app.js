@@ -266,6 +266,7 @@ function notify(text) {
   if (typeof edToast === 'function') edToast(text, null, Math.max(2000, String(text).length * 110));
 }
 function saveSession(o) {
+  pwReset();
   state.session = { access: o.access_token, refresh: o.refresh_token, expires: Date.now() + (o.expires_in ?? 3600) * 1000, user: o.user.id, email: o.user.email };
   store.set('hl.session', state.session);
   // 记下这次登录的邮箱：退出登录后登录页默认填好（密码交给浏览器的密码管理器保存）
@@ -534,7 +535,7 @@ function render() {
       ${ledgers.length > 1 ? `<select style="width:auto" data-act="ledger">${ledgers.map((l) => `<option value="${l.id}" ${l.id === state.ledgerId ? 'selected' : ''}>${h(l.name)}</option>`).join('')}</select>` : ''}
       <div class="tabs">${tabs.map(([k, n]) => `<button class="${tabOn(k) ? 'on' : ''}" data-act="tab" data-v="${k}"${k === 'ledger' ? ' data-list="1"' : ''}>${n}</button>`).join('')}</div>
       <button class="search" data-act="search-open">${SEARCH_SVG}<span>${tr('搜索全部账单', 'Search all')}</span></button>
-      <label class="btn" style="cursor:pointer">${tr('导入修正文件', 'Import fixes')}<input type="file" id="patch-file" accept=".csv,text/csv" hidden></label>
+      <label class="btn" style="cursor:pointer">${tr('导入账单', 'Import bills')}<input type="file" id="patch-file" accept=".csv,.txt,text/csv" hidden></label>
       <button class="btn" data-act="ai-settings">${tr('AI 设置', 'AI settings')}</button>
       <button class="btn" data-act="export">${tr('导出', 'Export')}</button>
       <button class="btn" data-act="reload">${tr('刷新', 'Refresh')}</button>
@@ -851,7 +852,7 @@ function meView() {
   ].filter(Boolean);
   const icon = (it) => `<span class="hm-tw">${iconTile(it.icon)}${Number(it.badge) > 0 ? `<b class="hm-badge">${Number(it.badge) > 99 ? '99+' : Number(it.badge)}</b>` : ''}</span>`;
   const cell = (it) => it.file
-    ? `<label class="hm-cell">${icon(it)}<span class="hm-cl">${h(it.name)}</span><input type="file" id="patch-file" accept=".csv,text/csv" hidden></label>`
+    ? `<label class="hm-cell">${icon(it)}<span class="hm-cl">${h(it.name)}</span><input type="file" id="patch-file" accept=".csv,.txt,text/csv" hidden></label>`
     : `<button class="hm-cell" data-act="${it.act ?? 'tab'}" data-v="${h(it.v ?? '')}">${icon(it)}<span class="hm-cl">${h(it.name)}</span></button>`;
   return `<div class="grid hm-me">
     <div class="card cc hm-prof">
@@ -1088,7 +1089,7 @@ MOD.actions.push(async (act, v) => {
 const GOOGLE_G = '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.2-2.1 3.5-5.1 3.5-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 0 1 0-4.6V6.6h-4a12 12 0 0 0 0 10.8z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.3 6.6l4 3.1c.9-2.8 3.6-4.9 6.7-4.9z"/></svg>';
 function loginView() {
   const c = state.cfg, mode = state.authMode || 'login', dis = state.loading ? 'disabled' : '';
-  const pass = (id, label) => `<label class="f pw">${label}<input id="${id}" type="password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}"><button type="button" class="eye" data-act="pw-eye" data-v="${id}">${tr('显示', 'Show')}</button></label>`;
+  const pass = (id, label) => pwField(id, label, mode === 'login' ? 'current-password' : 'new-password');
   const title = { login: tr('登录', 'Sign in'), register: tr('注册', 'Create account'), forgot: tr('发送重设邮件', 'Send reset link'), reset: tr('保存新密码', 'Save new password'), sent: '' }[mode];
   const heading = { login: tr('登录', 'Sign in'), register: tr('注册新账号', 'Create an account'), forgot: tr('找回密码', 'Reset password'), reset: tr('设置新密码', 'Set a new password'), sent: tr('查收邮件', 'Check your email') }[mode];
   const email = `<label class="f">${tr('邮箱', 'Email')}<input id="l-email" type="email" autocomplete="username" inputmode="email" value="${h(state.authEmail || store.get('hl.lastEmail', '') || '')}"></label>`;
@@ -1407,13 +1408,13 @@ function pendingReimburse(txs, upTo = Infinity) { return txs.filter((t) => t.rei
 // ---------------------------------------------------------------- 修正文件（和手机端同一种格式）
 // 表头：操作,时间,类型,分类,二级分类,金额,账本,转出账户,转入账户,备注,报销,标签,币种,原币金额[,新备注]；操作是 删除 / 新增 / 改备注
 
-function parseCsv(text) {
+function parseCsv(text, sep = ',') {
   const rows = []; let row = [], cell = '', quoted = false;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (quoted && c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
     else if (c === '"') quoted = !quoted;
-    else if (!quoted && c === ',') { row.push(cell); cell = ''; }
+    else if (!quoted && c === sep) { row.push(cell); cell = ''; }
     else if (!quoted && (c === '\n' || c === '\r')) {
       if (c === '\r' && text[i + 1] === '\n') i++;
       row.push(cell); cell = ''; if (row.some((x) => x !== '')) rows.push(row); row = [];
@@ -1424,9 +1425,18 @@ function parseCsv(text) {
 }
 
 function readPatch(text) {
-  const rows = parseCsv(text.replace(/^﻿/, ''));
-  const head = (rows[0] ?? []).map((x) => x.trim());
-  if (head[0] !== '操作') throw new Error(tr('该文件不是修正文件：第一列应为「操作」。', 'Not a fix file: the first column should be "操作".'));
+  // 用 Excel / Numbers 打开再存过的表格：可能多了 BOM、分隔符换成分号或制表符、表头带引号或空格——都认
+  text = String(text).replace(/^\uFEFF/, '');
+  const first = text.split(/\r?\n/, 1)[0] ?? '';
+  const sep = [',', ';', '\t'].map((c) => [c, first.split(c).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const rows = parseCsv(text, sep);
+  const head = (rows[0] ?? []).map((x) => x.replace(/^[\uFEFF\s"']+|[\s"']+$/g, ''));
+  if (head[0] !== '操作') {
+    const seen = (head[0] ?? '').slice(0, 12);
+    throw new Error(seen
+      ? tr(`该文件不是修正文件：第一列应为「操作」，读到的是「${seen}」。如在 Excel 中编辑过，请另存为「CSV UTF-8」。`, `Not a fix file: the first column should be "操作", but it is "${seen}". If you edited it in Excel, save it as "CSV UTF-8".`)
+      : tr('该文件不是修正文件：第一列应为「操作」。', 'Not a fix file: the first column should be "操作".'));
+  }
   const col = (r, name) => (r[head.indexOf(name)] ?? '').trim();
   const accountByName = new Map([...state.data.account.values()].map((a) => [a.name, a]));
   const used = new Set();
@@ -1444,6 +1454,9 @@ function readPatch(text) {
       account: col(r, '转出账户'), toAccount: col(r, '转入账户'), note: col(r, '备注'), newNote: col(r, '新备注'), newAccount: col(r, '新账户'),
       tags: col(r, '标签').split(' ').map((x) => x.trim().replace(/^#/, '')).filter(Boolean).join(' '),
       reimburse: col(r, '报销') === '待报销' ? 1 : col(r, '报销') === '已报销' ? 2 : 0,
+      // 外币：「金额」是折成主币种的数，「币种」「原币金额」是原来的（和导出的表格一样）；和主币种相同时当作没有
+      currency: (() => { const c = col(r, '币种').toUpperCase(); return /^[A-Z]{3}$/.test(c) && c !== HOME ? c : ''; })(),
+      orig: Math.round(Math.abs(Number(col(r, '原币金额').replace(/,/g, '')) || 0) * 100),
     };
     if (op === '新增') {
       // 账户必须是已有的，免得打错名字凭空多出一个账户
@@ -1461,11 +1474,109 @@ function readPatch(text) {
   return patch;
 }
 
+// ---------------------------------------------------------------- 导入账单（不用 AI）：微信支付 / 支付宝的账单 CSV、带日期和金额的账单表格、修正文件
+// 小程序没有 AI 导入，「我的」里的「导入账单」走这里；网页版顶栏的「导入账单」也是。读进来先给用户看一遍（patchView），确认了才写。
+
+/** 文件的字节 → 文字：UTF-16（带 BOM）、UTF-8，都不是就当 GBK（支付宝导出的 CSV 是 GBK）。 */
+function billText(b) {
+  if ((b[0] === 0xff && b[1] === 0xfe) || (b[0] === 0xfe && b[1] === 0xff)) return new TextDecoder(b[0] === 0xff ? 'utf-16le' : 'utf-16be').decode(b);
+  let ok = true;
+  for (let i = b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf ? 3 : 0; i < b.length;) {
+    const c = b[i];
+    if (c < 0x80) { i++; continue; }
+    const n = c >= 0xc2 && c < 0xe0 ? 1 : c >= 0xe0 && c < 0xf0 ? 2 : c >= 0xf0 && c < 0xf5 ? 3 : -1;
+    if (n < 0) { ok = false; break; }
+    for (let k = 1; k <= n; k++) if ((b[i + k] & 0xc0) !== 0x80) { ok = false; break; }
+    if (!ok) break;
+    i += n + 1;
+  }
+  return new TextDecoder(ok ? 'utf-8' : 'gbk').decode(b);
+}
+
+/** 支付宝「交易分类」→ 我们的分类（一级、二级）。 */
+const BILL_ALIPAY_CAT = [
+  [/餐饮|美食/, '餐饮', ''], [/交通|出行/, '交通', ''], [/日用|百货|超市/, '购物', '日用品'], [/服饰|装扮|鞋/, '购物', '服饰'], [/数码|电器/, '购物', '数码'],
+  [/住房|物业|房租/, '居住', ''], [/充值|缴费|通讯/, '通讯', ''], [/酒店|旅游|旅行/, '旅行', ''], [/文化|休闲|娱乐|运动/, '娱乐', ''], [/医疗|健康|药/, '医疗', ''],
+  [/教育|培训|学习/, '学习', ''], [/美容|美发|美妆/, '美妆', ''], [/宠物/, '宠物', ''], [/母婴|亲子/, '孩子', ''], [/爱车|养车|加油/, '交通', '加油'], [/保险/, '保险', ''],
+];
+/** 按商户、商品的文字猜分类（没有分类列时用）。收入另有一套。 */
+const BILL_GUESS = [
+  [/咖啡|瑞幸|星巴克|奶茶|喜茶|蜜雪|茶百道|饮品/, '餐饮', '咖啡饮料'], [/美团外卖|饿了么|外卖/, '餐饮', '外卖'], [/超市|盒马|叮咚|朴朴|买菜|生鲜|菜场/, '餐饮', '买菜'],
+  [/餐|饭|面|麦当劳|肯德基|汉堡|必胜客|食堂|小吃|火锅|烧烤|寿司|面包|烘焙/, '餐饮', '三餐'], [/滴滴|打车|出租|曹操|高德打车|T3/, '交通', '打车'],
+  [/地铁|公交|轨道交通|乘车码/, '交通', '公交地铁'], [/12306|铁路|高铁|火车/, '交通', '火车'], [/航空|机票|携程|飞猪|去哪儿/, '旅行', '机票'],
+  [/酒店|宾馆|民宿|住宿/, '旅行', '住宿'], [/加油|石化|石油/, '交通', '加油'], [/单车|哈啰|美团单车|青桔/, '交通', '自行车'],
+  [/房租|租金/, '居住', '房租'], [/电费|水费|燃气|物业/, '居住', '水电燃气'], [/宽带|网费/, '居住', '网费'], [/话费|移动|联通|电信/, '通讯', ''],
+  [/会员|视频|音乐|网易云|爱奇艺|腾讯视频|优酷|B站|哔哩/, '娱乐', '付费会员'], [/电影|影城|影院/, '娱乐', '电影'], [/游戏|Steam|王者/, '娱乐', '游戏'],
+  [/医院|诊所|药房|药店|大药/, '医疗', ''], [/书店|当当|图书|课程|学费/, '学习', ''], [/理发|美发|美容/, '美妆', '理发'],
+  [/淘宝|天猫|京东|拼多多|唯品会|抖音商城/, '购物', ''], [/快递|顺丰|邮政|中通|圆通/, '购物', '快递'], [/红包|发出群红包/, '社交', '红包'],
+];
+const BILL_INCOME = [[/工资|薪/, '工资'], [/奖金/, '奖金'], [/退款/, '退款'], [/报销/, '报销'], [/红包|转账/, '礼金'], [/利息|收益|理财/, '投资收益'], [/返现|返利/, '消费返现']];
+
+/** 读一份账单文件：认出是哪种格式，变成和修正文件一样的"新增"清单（state.patch）。 */
+function readBills(text, name = '') {
+  text = String(text).replace(/^﻿/, '');
+  const first = text.split(/\r?\n/, 1)[0] ?? '';
+  if (/^["\s]*操作/.test(first) || /^["\s]*操作/.test(first.replace(/\t/g, ','))) return { ...readPatch(text), source: tr('修正文件', 'Fix file') };
+  // 分隔符：看前几十行里哪个最多（支付宝、微信的账单开头有十几行说明文字）
+  const head = text.split(/\r?\n/).slice(0, 40).join('\n');
+  const sep = [',', ';', '\t'].map((c) => [c, head.split(c).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const rows = parseCsv(text, sep).map((r) => r.map((x) => x.replace(/^[﻿\s"']+|[\s"']+$/g, '')));
+  const at = rows.findIndex((r) => r.some((x) => /^(交易时间|交易日期|时间|日期|记账日期|date)$/i.test(x)) && r.some((x) => /^(金额|金额\(元\)|金额（元）|amount)$/i.test(x)));
+  if (at < 0) throw new Error(tr('未能识别此文件：请导入微信支付或支付宝导出的账单（CSV），或包含「日期」「金额」两列的表格。Excel 文件请先另存为 CSV。', 'Couldn\'t read this file. Import a WeChat Pay or Alipay bill (CSV), or a table with "date" and "amount" columns. Save Excel files as CSV first.'));
+  const header = rows[at], idx = (re) => header.findIndex((x) => re.test(x)), cell = (r, i) => (i >= 0 ? r[i] ?? '' : '');
+  const has = (re) => idx(re) >= 0;
+  const wechat = has(/^交易类型$/) && has(/^收\/支$/) && has(/^支付方式$/);
+  const alipay = !wechat && has(/^收\/支$/) && (has(/^交易分类$/) || has(/^收\/付款方式$/) || has(/^商品说明$/));
+  const source = wechat ? tr('微信支付账单', 'WeChat Pay bill') : alipay ? tr('支付宝账单', 'Alipay bill') : tr('账单表格', 'Bill table');
+  const accounts = [...state.data.account.values()].filter((a) => !a.archived);
+  const accountLike = (re) => accounts.find((a) => re.test(a.name))?.name;
+  const fallback = accounts[0]?.name ?? '';
+  const defAccount = wechat ? accountLike(/微信|wechat/i) : alipay ? accountLike(/支付宝|alipay/i) : null;
+  const cDate = idx(/^(交易时间|交易日期|时间|日期|记账日期|date)$/i), cAmt = idx(/^(金额|金额\(元\)|金额（元）|amount)$/i), cIO = idx(/^(收\/支|收支|类型|收支类型|type)$/i);
+  const cParty = idx(/^(交易对方|对方|商户|商户名称)$/), cItem = idx(/^(商品|商品说明|商品名称)$/), cCat = idx(/^(交易分类|分类|一级分类|类别|category)$/i), cSub = idx(/^(二级分类|子分类)$/);
+  const cNote = idx(/^(备注|说明|note)$/i), cStatus = idx(/^(当前状态|交易状态)$/), cAcc = idx(/^(账户|转出账户|account)$/i), cPay = idx(/^(支付方式|收\/付款方式)$/);
+  const all = [...state.data.tx.values()];
+  const patch = { deletes: [], adds: [], notes: [], moves: [], lost: 0, bad: 0, skipped: 0, dup: 0, source };
+  // 没有收支那一列、金额又全是正数：多半是一张花销清单，都当支出
+  const allPositive = cIO < 0 && !rows.slice(at + 1).some((r) => /^-/.test(cell(r, cAmt).replace(/[¥￥€\s]/g, '')));
+  for (const r of rows.slice(at + 1)) {
+    if (!r.some(Boolean)) continue;
+    const dm = /(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})/.exec(cell(r, cDate));
+    const raw = cell(r, cAmt).replace(/[¥￥€,，\s]/g, '');
+    const amount = /^[-+]?(\d+\.?\d*|\.\d+)$/.test(raw) ? Number(raw) : NaN;
+    if (!dm || !Number.isFinite(amount) || amount === 0) { if (dm || raw) patch.bad++; continue; }
+    const io = cell(r, cIO), status = cell(r, cStatus);
+    // 不计收支（提现、理财、还信用卡）、关闭了的、全额退了的：不导
+    if (/不计收支|^\/$/.test(io) || /关闭|全额退款|已退款$|失败/.test(status)) { patch.skipped++; continue; }
+    // 有「收/支」「类型」一列就照它（转账、还款要两个账户，这里不导）；没有就看正负：负数是支出（和网页版导入的账单表格一样）
+    if (/转账|还款/.test(io) && !/收入|支出/.test(io)) { patch.skipped++; continue; }
+    const kind = /收入|income/i.test(io) ? KIND.INCOME : /支出|expense/i.test(io) ? KIND.EXPENSE : amount < 0 || allPositive ? KIND.EXPENSE : KIND.INCOME;
+    const iso = `${dm[1]}-${dm[2].padStart(2, '0')}-${dm[3].padStart(2, '0')}`, cents = Math.round(Math.abs(amount) * 100);
+    const party = cell(r, cParty), item = cell(r, cItem), note = [party, item && item !== '/' && item !== party ? item : '', cell(r, cNote) !== '/' ? cell(r, cNote) : ''].filter(Boolean).join(' · ').slice(0, 120);
+    const words = [party, item, cell(r, cCat), cell(r, cNote), cell(r, cIdx(header, /^交易类型$/))].join(' ');
+    let category = '', sub = '';
+    if (kind === KIND.INCOME) category = (BILL_INCOME.find(([re]) => re.test(words)) ?? [null, '其他'])[1];
+    else if (alipay && cell(r, cCat)) { const m = BILL_ALIPAY_CAT.find(([re]) => re.test(cell(r, cCat))); [category, sub] = m ? [m[1], m[2]] : (BILL_GUESS.find(([re]) => re.test(words)) ?? [null, '其他', '']).slice(1); }
+    else if (!wechat && !alipay && cell(r, cCat)) { category = cell(r, cCat); sub = cell(r, cSub); }
+    else [category, sub] = (BILL_GUESS.find(([re]) => re.test(words)) ?? [null, '其他', '']).slice(1);
+    const named = cell(r, cAcc), pay = cell(r, cPay);
+    const account = (named && accounts.some((a) => a.name === named) && named) || (pay && accounts.find((a) => pay.includes(a.name))?.name) || defAccount || fallback;
+    const date = isoToDay(iso);
+    // 已经有的（同一天、同类型、同金额、同备注）不再导一遍：同一份账单导两次也不会重复
+    if (all.some((t) => t.date === date && t.kind === kind && t.amountCents === cents && (t.note ?? '').trim() === note)) { patch.dup++; continue; }
+    patch.adds.push({ op: '新增', date, iso, kind, cents, category, sub, ledger: '', account, toAccount: '', note, newNote: '', newAccount: '', tags: '', reimburse: 0 });
+  }
+  if (!patch.adds.length && !patch.dup) throw new Error(tr(`「${name || source}」中没有可导入的账单。`, `No entries to import in “${name || source}”.`));
+  return patch;
+}
+const cIdx = (header, re) => header.findIndex((x) => re.test(x));
+
 function patchView() {
   const p = state.patch;
   const line = (r) => `<div class="between small"><span>${r.iso} ${r.kind === KIND.TRANSFER ? h(r.account) + ' → ' + h(r.toAccount) : h([r.category, r.sub].filter(Boolean).join(' · ')) + ' ' + h(r.account)} <span class="muted">${h(r.note.slice(0, 40))}</span></span><span class="num">${money(r.cents)}</span></div>`;
   return `<div class="modal"><div class="card grid">
-    <h2 style="margin:0">${tr('修正文件', 'Fix file')}</h2>
+    <h2 style="margin:0">${p.source && p.source !== tr('修正文件', 'Fix file') ? tr('导入账单', 'Import bills') : tr('修正文件', 'Fix file')}</h2>
+    ${p.source ? `<p class="muted small" style="margin:0">${tr('识别为：', 'Detected: ') + h(p.source)}${p.skipped ? tr(`，跳过 ${p.skipped} 笔（不计收支、已关闭或已退款）`, `, skipped ${p.skipped} (not counted, closed or refunded)`) : ''}${p.dup ? tr(`，${p.dup} 笔已在账本中`, `, ${p.dup} already in your ledger`) : ''}${p.bad ? tr(`，${p.bad} 行无法识别`, `, ${p.bad} rows unreadable`) : ''}</p>` : ''}
     <p class="muted" style="margin:0">${tr(`删除 ${p.deletes.length} 笔，新增 ${p.adds.length} 笔，改备注 ${p.notes.length} 笔，改账户 ${p.moves.length} 笔`, `Delete ${p.deletes.length}, add ${p.adds.length}, edit notes ${p.notes.length}, move ${p.moves.length}`)}${p.lost ? tr(`，${p.lost} 笔未找到`, `, ${p.lost} not found`) : ''}${p.bad ? tr(`，${p.bad} 行无效（日期、金额或账户有误）`, `, ${p.bad} invalid rows`) : ''}</p>
     ${p.deletes.length ? `<div><b class="out">${tr('删除', 'Delete')}</b>${p.deletes.map((d) => line(d.row)).join('')}</div>` : ''}
     ${p.adds.length ? `<div><b class="in">${tr('新增', 'Add')}</b>${p.adds.map(line).join('')}</div>` : ''}
@@ -1500,7 +1611,7 @@ async function applyPatch() {
     const t = {
       id: newId() + seq++, amountCents: r.cents, kind: r.kind, categoryId: transfer ? 0 : category(r.category, r.sub, r.kind === KIND.INCOME),
       accountId: account(r.account), toAccountId: transfer ? account(r.toAccount) : 0, ledgerId: ledger(r.ledger), date: r.date, note: r.note, tags: r.tags,
-      reimburse: r.kind === KIND.EXPENSE ? r.reimburse : 0, createdAt: Date.now(), currency: '', origCents: 0, excluded: false, offsetOf: 0, offsetParts: '',
+      reimburse: r.kind === KIND.EXPENSE ? r.reimburse : 0, createdAt: Date.now(), currency: r.currency && r.orig ? r.currency : '', origCents: r.currency && r.orig ? r.orig : 0, excluded: false, offsetOf: 0, offsetParts: '',
     };
     records.push({ user_id: user, kind: 'tx', id: t.id, data: t, deleted: false });
   }
@@ -1522,7 +1633,6 @@ app.addEventListener('click', async (ev) => {
     case 'mode': state.authEmail = document.getElementById('l-email')?.value.trim() || state.authEmail; state.authMode = v; state.authPass = null; state.error = ''; render(); break;
     case 'lang': setLang(v); break;
     case 'hm-card': store.set('hl.homeCard', Number(v) || 0); render(); break;
-    case 'pw-eye': { const inp = document.getElementById(v); if (inp) { inp.type = inp.type === 'password' ? 'text' : 'password'; el.textContent = inp.type === 'password' ? tr('显示', 'Show') : tr('隐藏', 'Hide'); } break; }
     case 'auth-resend': {
       // 重发确认邮件 / 重设邮件：发信频率有限制，失败时给出能看懂的提示
       const email = (document.getElementById('l-email')?.value.trim() || state.authEmail || '').trim();
@@ -1671,7 +1781,12 @@ app.addEventListener('change', async (ev) => {
   if (await aiChange(ev) || await moreChange(ev)) return;
   for (const f of MOD.changes) if (await f(ev)) return;
   if (ev.target.id === 'patch-file' && ev.target.files[0]) {
-    try { state.patch = readPatch(await ev.target.files[0].text()); state.error = ''; } catch (e) { state.error = e.message; }
+    const f = ev.target.files[0];
+    try {
+      if (/\.(xlsx|xls|numbers)$/i.test(f.name || '')) throw new Error(tr('暂不支持直接导入 Excel / Numbers 文件，请先另存为 CSV 后再导入。', 'Excel / Numbers files aren\'t supported yet. Save as CSV first, then import.'));
+      state.patch = readBills(billText(new Uint8Array(await f.arrayBuffer())), f.name); state.error = '';
+    } catch (e) { state.error = e.message; }
+    ev.target.value = '';
     render(); return;
   }
   if (ev.target.dataset.act === 'ledger') { state.ledgerId = Number(ev.target.value); store.set('hl.ledger', state.ledgerId); render(); }

@@ -427,18 +427,27 @@ function catGrid(m) {
   }).join('');
   return `<div class="ed-box"><div class="ed-cats" style="--cols:${CATS.length}">${cells}${catArc(m)}</div></div>`;
 }
-function arcToward(n, cx, cy, box) {
-  const DEG = Math.PI / 180, GAP = 66, SPAN = 180;
-  const fx = (cx - box.left) / (box.right - box.left), upper = cy < (box.top + box.bottom) / 2;
-  const side = fx < 1 / 3 ? 'right' : fx > 2 / 3 ? 'left' : upper ? 'down' : 'up';
-  const base = { right: 0, down: 90, left: 180, up: 270 }[side];
-  const R = Math.max(84, n > 1 ? GAP * (n - 1) / (SPAN * DEG) : 84);
+/**
+ * 细分在大分类图标旁边排成半圆：左半边的图标往右开、右半边的往左开（竖屏上下的地方多，弧沿竖直方向展开，不会出屏）。
+ * 按第几列定方向，不靠量位置（小程序里量到的位置常常是旧的）。room：图标上下各有多少地方，半径不超过它；太挤时两圈。
+ */
+function arcToward(n, right, room = 220) {
+  const DEG = Math.PI / 180, GAP = 62, SPAN = 180, MIN = 84;
+  const maxR = Math.max(MIN + 20, Math.min(room - 30, 190));
+  // 一圈放不下就分里外两圈（外圈多放一些）
+  const need = n > 1 ? GAP * (n - 1) / (SPAN * DEG) : MIN;
+  const rings = need > maxR && n > 4 ? [Math.ceil(n * 0.42), n - Math.ceil(n * 0.42)] : [n];
+  const radii = rings.length === 1 ? [Math.min(maxR, Math.max(MIN, need))] : [Math.max(MIN, maxR - 64), maxR];
   const out = [];
-  for (let i = 0; i < n; i++) {
-    const f = n > 1 ? i / (n - 1) : 0.5;
-    const t = (side === 'down' ? base + SPAN / 2 - f * SPAN : side === 'up' ? base - SPAN / 2 + f * SPAN : side === 'right' ? base - SPAN / 2 + f * SPAN : base + SPAN / 2 - f * SPAN) * DEG;
-    out.push([Math.round(R * Math.cos(t)), Math.round(R * Math.sin(t))]);
-  }
+  rings.forEach((m, ri) => {
+    const R = radii[ri];
+    // 两圈时内圈少画一点弧，免得和中心图标挤在一起
+    const span = rings.length > 1 && ri === 0 ? 150 : SPAN;
+    for (let i = 0; i < m; i++) {
+      const f = m > 1 ? i / (m - 1) : 0.5, a = (-span / 2 + f * span) * DEG;   // 从上往下
+      out.push([Math.round((right ? 1 : -1) * R * Math.cos(a)), Math.round(R * Math.sin(a))]);
+    }
+  });
   return out;
 }
 function catArc(m) {
@@ -448,8 +457,11 @@ function catArc(m) {
   const cxv = (gr?.left ?? 27) + (col + 0.5) * gridW / cols;
   const card = app.querySelector('.modal .card')?.getBoundingClientRect() ?? { left: 0, right: innerWidth, top: 0, bottom: innerHeight };
   const tile = app.querySelector(`.ed-cat[data-v="${c.k}"] .tile`)?.getBoundingClientRect();
-  const cyv = tile ? tile.top + tile.height / 2 : (gr?.top ?? 300) + 22, cxc = tile ? tile.left + tile.width / 2 : cxv;
-  const spots = arcToward(c.s.length, cxc, cyv, { left: Math.max(card.left, 0), right: Math.min(card.right, innerWidth), top: Math.max(card.top, 0), bottom: Math.min(card.bottom, innerHeight) });
+  const cyv = tile ? tile.top + tile.height / 2 : (gr?.top ?? 300) + 22;
+  // 上下各有多少地方：量得到就按弹窗的上下边算，量不到就按一个常见的高度
+  const top = Math.max(card.top || 0, 0), bottom = Math.min(card.bottom || innerHeight, innerHeight);
+  const room = tile && bottom > top ? Math.min(cyv - top, bottom - cyv) + 40 : 220;
+  const spots = arcToward(c.s.length, col < cols / 2, Math.max(room, 150));
   const bubbles = c.s.slice(0, spots.length).map((x, k) => {
     const [px, py] = spots[k];
     return `<button class="ed-arc-b${m.sub === x.k ? ' on' : ''}" data-act="sub" data-v="${x.k}" style="--x:${px}px;--y:${py}px;--d:${k * 28}ms"><span class="tile" style="background:${subColor(c, x)}">${svg(x.i ?? c.i)}</span><span>${h(x.n)}</span></button>`;
@@ -562,6 +574,20 @@ const newGate = () => ({ mode: 'login', email: '', pass: '', pass2: '' });
 const GOOGLE_G = '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.2-2.1 3.5-5.1 3.5-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 0 1 0-4.6V6.6h-4a12 12 0 0 0 0 10.8z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.3 6.6l4 3.1c.9-2.8 3.6-4.9 6.7-4.9z"/></svg>';
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
+/** 登录页的密码框，旁边一个「显示 / 隐藏」（和行星记账一样）。显示与否记在 S.g.show 里，重画也不变。 */
+function pwBox(label, f, autocomplete, g) {
+  return `<label class="f pw">${label}<input type="${g.show ? 'text' : 'password'}" data-f="${f}" autocomplete="${autocomplete}" autocapitalize="off" spellcheck="false" value="${h(g[f] ?? '')}"><button type="button" class="eye" data-pw-eye="1" aria-pressed="${!!g.show}">${g.show ? tr('隐藏', 'Hide') : tr('显示', 'Show')}</button></label>`;
+}
+// 点「显示」：拦下默认动作（小程序里点标签会把焦点送进输入框，聚焦时切换明文在真机上常常不生效），只换输入框的类型，不重画
+document.addEventListener('click', (e) => {
+  const b = e.target && e.target.closest ? e.target.closest('[data-pw-eye]') : null;
+  if (!b || !S.g) return;
+  e.preventDefault(); e.stopPropagation();
+  S.g.show = !S.g.show;
+  for (const i of app.querySelectorAll('.gate input[data-f="pass"], .gate input[data-f="pass2"]')) i.type = S.g.show ? 'text' : 'password';
+  for (const x of app.querySelectorAll('[data-pw-eye]')) { x.textContent = S.g.show ? tr('隐藏', 'Hide') : tr('显示', 'Show'); x.setAttribute('aria-pressed', String(S.g.show)); }
+}, true);
+
 function gateView() {
   const g = S.g ??= newGate(), inv = g.invite, p = inv?.info, logged = !!C.session;
   const names = p?.members ?? [];
@@ -572,11 +598,11 @@ function gateView() {
   const authFields = logged ? `<p class="muted small" style="margin:0">${tr('已登录：', 'Signed in as ')}${h(myName())}</p>` : g.sent ? `
       <div class="gate-sent">${planetSvg(PLANET_BRAND, { px: 44, spin: false })}<b>${tr('账户激活邮件已发送', 'Activation email sent')}</b>
         <p class="muted small">${tr(`请前往 ${h(g.sent)} 点击邮件中的链接完成激活，激活后返回此页登录。`, `Open the link sent to ${h(g.sent)} to activate your account, then come back here to sign in.`)}</p></div>
-      <label class="f">${tr('密码', 'Password')}<input type="password" data-f="pass" autocomplete="current-password" value="${h(g.pass)}"></label>
+      ${pwBox(tr('密码', 'Password'), 'pass', 'current-password', g)}
       <div class="acts"><button class="btn link plain" data-act="g-unsent" style="margin-right:auto">${tr('更换邮箱', 'Change email')}</button><button class="btn" data-act="g-resend">${tr('重新发送', 'Resend')}</button></div>` : `
       <label class="f">${tr('邮箱', 'Email')}<input data-f="email" type="email" inputmode="email" autocomplete="username" autocapitalize="off" maxlength="80" value="${h(g.email ?? '')}"></label>
-      <label class="f">${tr('密码', 'Password')}${g.mode === 'signup' ? tr('（至少 6 位）', ' (6+ characters)') : ''}<input type="password" data-f="pass" autocomplete="${g.mode === 'signup' ? 'new-password' : 'current-password'}" value="${h(g.pass)}"></label>
-      ${g.mode === 'signup' ? `<label class="f">${tr('确认密码', 'Confirm password')}<input type="password" data-f="pass2" autocomplete="new-password" value="${h(g.pass2)}"></label>` : ''}`;
+      ${pwBox(tr('密码', 'Password') + (g.mode === 'signup' ? tr('（至少 6 位）', ' (6+ characters)') : ''), 'pass', g.mode === 'signup' ? 'new-password' : 'current-password', g)}
+      ${g.mode === 'signup' ? pwBox(tr('确认密码', 'Confirm password'), 'pass2', 'new-password', g) : ''}`;
   // 登录 / 注册切换和忘记密码：放在按钮下面一行小字（和行星记账一样）
   const authLinks = logged || g.sent ? '' : `<div class="gate-links">${g.mode === 'signup'
     ? `<button class="btn link plain" data-act="g-mode" data-v="login">${tr('已有账号？登录', 'Have an account? Sign in')}</button>`
@@ -883,10 +909,11 @@ app.addEventListener('click', async (e) => {
 app.addEventListener('input', (e) => {
   const f = e.target.dataset.f, m = S.m ?? S.g;
   if (!f || !m) return;
+  // 每个分支只改自己那一项：以前「按金额」的输入会接着落到最后的 m[f] = …，把整张 m.amt 换成一个字符串，之后输的都记不上
   if (f === 'amt') m.amt[e.target.dataset.i] = e.target.value;
   else if (f === 'mname') m.members[+e.target.dataset.i].name = e.target.value;
   else if (f === 'cur' && m.type === 'trip') { m.cur = e.target.value; m.curTouched = true; }
-  if (f === 'destQ' && m.type === 'trip') { const g = app.querySelector('.dest-grid'); if (g) g.innerHTML = destTiles(m); }
+  else if (f === 'destQ' && m.type === 'trip') { m.destQ = e.target.value; const g = app.querySelector('.dest-grid'); if (g) g.innerHTML = destTiles(m); }
   else m[f] = e.target.value;
   if (m.type === 'exp' && (f === 'amount' || f === 'amt')) document.getElementById('hint').innerHTML = hint(m);
   if (m.type === 'exp' && f === 'rate') m.rateManual = true;

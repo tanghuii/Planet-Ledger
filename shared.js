@@ -167,6 +167,29 @@ async function seedDefaults() {
   state.ledgerId = 1;
 }
 
+// ---------------------------------------------------------------- 密码框和旁边的「显示 / 隐藏」
+// 显示没显示、已经输了什么都记在这里（只在内存里，不存）：页面重画（换语言、出错提示、Google 登录的设置读回来……）以后照旧，
+// 不会又变回圆点、输的密码也不会被清掉。点「显示」时拦下默认动作：小程序里点标签会把焦点送进输入框，聚焦时切换明文在真机上常常不生效。
+const PW_SHOW = new Set(), PW_VAL = new Map();
+/** 一个带「显示」按钮的密码框；extra 是另外加在 input 上的属性（以空格开头）。 */
+function pwField(id, label, autocomplete, extra = '') {
+  const show = PW_SHOW.has(id), esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  return `<label class="f pw">${label}<input id="${id}" data-pw="1" type="${show ? 'text' : 'password'}" autocomplete="${autocomplete}" autocapitalize="off" spellcheck="false" value="${esc(PW_VAL.get(id) ?? '')}"${extra}><button type="button" class="eye" data-pw-eye="${id}" aria-pressed="${show}">${show ? tr('隐藏', 'Hide') : tr('显示', 'Show')}</button></label>`;
+}
+/** 登录成功、退出时清掉（下次打开登录页是空的、圆点的）。 */
+function pwReset() { PW_SHOW.clear(); PW_VAL.clear(); }
+document.addEventListener('input', (e) => { const t = e.target; if (t && t.getAttribute && t.getAttribute('data-pw')) PW_VAL.set(t.id, t.value); }, true);
+document.addEventListener('click', (e) => {
+  const b = e.target && e.target.closest ? e.target.closest('[data-pw-eye]') : null;
+  if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const id = b.getAttribute('data-pw-eye'), inp = document.getElementById(id), show = !PW_SHOW.has(id);
+  if (show) PW_SHOW.add(id); else PW_SHOW.delete(id);
+  if (inp) { PW_VAL.set(id, inp.value); inp.type = show ? 'text' : 'password'; }
+  b.textContent = show ? tr('隐藏', 'Hide') : tr('显示', 'Show');
+  b.setAttribute('aria-pressed', String(show));
+}, true);
+
 // ---------------------------------------------------------------- 应用内确认框（代替 iPhone 上难看的系统 confirm 弹窗）
 /**
  * await uiConfirm('删除这笔？', { ok: '删除', danger: true, detail: '可以撤销' }) → true / false
