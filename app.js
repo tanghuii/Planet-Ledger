@@ -1586,7 +1586,7 @@ function patchView() {
   const p = state.patch;
   const line = (r) => `<div class="between small"><span>${r.iso} ${r.kind === KIND.TRANSFER ? h(r.account) + ' → ' + h(r.toAccount) : h([r.category, r.sub].filter(Boolean).join(' · ')) + ' ' + h(r.account)} <span class="muted">${h(r.note.slice(0, 40))}</span></span><span class="num">${r.currency && r.orig ? `${money(r.orig, r.currency)} <span class="muted">≈ ${money(convert(r.orig, r.currency, HOME) ?? r.cents)}</span>` : money(r.cents)}</span></div>`;
   return `<div class="modal"><div class="card grid">
-    <h2 style="margin:0">${p.source && p.source !== tr('修正文件', 'Fix file') ? tr('导入账单', 'Import bills') : tr('修正文件', 'Fix file')}</h2>
+    <h2 style="margin:0">${p.deletes.length + p.notes.length + p.moves.length ? tr('修正文件', 'Fix file') : tr('导入账单', 'Import bills')}</h2>
     ${patchHomeHint(p)}
     ${p.source ? `<p class="muted small" style="margin:0">${tr('识别为：', 'Detected: ') + h(p.source)}${p.skipped ? tr(`，跳过 ${p.skipped} 笔（不计收支、已关闭或已退款）`, `, skipped ${p.skipped} (not counted, closed or refunded)`) : ''}${p.dup ? tr(`，${p.dup} 笔已在账本中`, `, ${p.dup} already in your ledger`) : ''}${p.bad ? tr(`，${p.bad} 行无法识别`, `, ${p.bad} rows unreadable`) : ''}</p>` : ''}
     <p class="muted" style="margin:0">${tr(`删除 ${p.deletes.length} 笔，新增 ${p.adds.length} 笔，改备注 ${p.notes.length} 笔，改账户 ${p.moves.length} 笔`, `Delete ${p.deletes.length}, add ${p.adds.length}, edit notes ${p.notes.length}, move ${p.moves.length}`)}${p.lost ? tr(`，${p.lost} 笔未找到`, `, ${p.lost} not found`) : ''}${p.bad ? tr(`，${p.bad} 行无效（日期、金额或账户有误）`, `, ${p.bad} invalid rows`) : ''}</p>
@@ -1595,7 +1595,7 @@ function patchView() {
     ${p.moves.length ? `<div><b>${tr('改账户', 'Move')}</b>${p.moves.slice(0, 40).map((m) => `<div class="small">${dayISO(m.tx.date)} ${money(m.tx.amountCents)} → ${h(m.account.name)} <span class="muted">${h((m.tx.note ?? '').slice(0, 50))}</span></div>`).join('')}</div>` : ''}
     ${p.notes.length ? `<div><b>${tr('改备注', 'Edit notes')}</b>${p.notes.slice(0, 20).map((n) => `<div class="small">${dayISO(n.tx.date)} ${money(n.tx.amountCents)} <span class="muted">${h(n.note.slice(0, 70))}</span></div>`).join('')}${p.notes.length > 20 ? '<div class="muted">…</div>' : ''}</div>` : ''}
     ${state.error ? `<p class="err">${h(state.error)}</p>` : ''}
-    <div class="between"><button class="btn" data-act="patch-cancel">${tr('取消', 'Cancel')}</button><button class="btn primary" data-act="patch-apply" ${state.loading || !(p.deletes.length + p.adds.length + p.notes.length + p.moves.length) ? 'disabled' : ''}>${state.loading ? tr('正在写入…', 'Writing…') : tr('应用修正', 'Apply')}</button></div>
+    <div class="between"><button class="btn" data-act="patch-cancel">${tr('取消', 'Cancel')}</button><button class="btn primary" data-act="patch-apply" ${state.loading || !(p.deletes.length + p.adds.length + p.notes.length + p.moves.length) ? 'disabled' : ''}>${state.loading ? tr('正在写入…', 'Writing…') : p.deletes.length + p.notes.length + p.moves.length ? tr('应用修正', 'Apply') : tr(`导入 ${p.adds.length} 笔`, `Import ${p.adds.length}`)}</button></div>
   </div></div>`;
 }
 
