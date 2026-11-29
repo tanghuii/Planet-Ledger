@@ -579,7 +579,7 @@ function gateView() {
     <div class="card stack gate-form">${joinFields}${authFields}
       <div class="err" id="err"></div>
       <button class="btn primary gate-go" data-act="g-go">${go}</button>
-      ${!logged && !g.sent && C.google ? `<button class="btn google-btn" data-act="g-google">${GOOGLE_G}${inv ? '使用 Google 账号登录并加入' : '使用 Google 账号登录'}</button>` : ''}</div>
+      ${!logged && !g.sent && C.google ? `<div class="gsi-slot"><button class="btn google-btn" data-act="g-google">${GOOGLE_G}${inv ? '使用 Google 账号登录并加入' : '使用 Google 账号登录'}</button></div>` : ''}</div>
     ${logged ? '' : '<p class="muted small" style="text-align:center">与行星记账使用同一账号，已注册可直接登录。<a class="muted" href="../privacy.html">隐私政策</a></p>'}
     ${inv ? '' : appLink()}
   </div>`;
@@ -591,6 +591,7 @@ function render() {
   if (!t) S.tid = null;
   if (!C.session || S.g?.invite) S.m = null;
   app.innerHTML = !C.session || S.g?.invite ? gateView() : (t ? tripView(t) : homeView()) + modalView();
+  if ((!C.session || S.g?.invite) && typeof gsiMount === 'function') gsiMount(gateGoogle, { text: S.g?.invite ? 'signin_with' : 'continue_with', dark: document.documentElement.dataset.theme === 'dark' });
   const mc = app.querySelector('.modal .card');
   if (mc) mc.scrollTop = sc;
   document.body.style.overflow = S.m ? 'hidden' : '';
@@ -901,6 +902,22 @@ async function gateGo(el) {
     if (C.session && fresh) { S.g = { ...g, pass: '', pass2: '', code: '' }; render(); }
     return err(x.message);
   }
+  S.g = null; render();
+  toast(inv ? `已加入「${trip()?.name ?? ''}」` : `已登录：${myName()}`);
+}
+// Google 按钮拿到凭证后：被邀请时先核对名称，然后换登录状态并加入（和 gateGo 的密码登录一样）
+async function gateGoogle(idToken, nonce) {
+  const g = S.g ?? {}, inv = g.invite, name = (g.name ?? '').trim();
+  if (inv) {
+    if (!inv.info) return err('正在读取邀请信息，请稍候。');
+    if (!name) return err('请先填写账本内显示名称，再使用 Google 登录。');
+    if (!g.planet) return err('请先选择主题星球，再使用 Google 登录。');
+  }
+  try {
+    saveSession(await gsiExchange(CLOUD.url, CLOUD.key, idToken, nonce));
+    await afterLogin();
+    if (inv) { const id = await joinCode(inv.code); claimMember(id, name, g.planet); S.tid = id; S.tab = 'bills'; if (!C.nick) setNick(name).catch(() => {}); }
+  } catch (x) { if (C.session) { S.g = null; render(); toast(x.message); return; } return err(x.message); }
   S.g = null; render();
   toast(inv ? `已加入「${trip()?.name ?? ''}」` : `已登录：${myName()}`);
 }

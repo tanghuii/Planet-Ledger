@@ -254,6 +254,12 @@ async function api(method, path, body, { auth = true, prefer } = {}) {
   return json;
 }
 
+// Google 按钮拿到凭证后：向 Supabase 换登录状态，和密码登录一样进入应用
+async function googleCredential(idToken, nonce) {
+  state.loading = true; state.error = ''; state.notice = ''; render();
+  try { saveSession(await gsiExchange(state.cfg.url, state.cfg.key, idToken, nonce)); state.loading = false; state.authMode = 'login'; await loadAll(); }
+  catch (e) { state.loading = false; state.error = e.message; render(); }
+}
 function saveSession(o) {
   state.session = { access: o.access_token, refresh: o.refresh_token, expires: Date.now() + (o.expires_in ?? 3600) * 1000, user: o.user.id, email: o.user.email };
   store.set('hl.session', state.session);
@@ -481,7 +487,7 @@ const hm = { prev: null, back: {}, nav: null, t: 0 };
 const hmSvg = (d, cls = '') => `<svg${cls ? ` class="${cls}"` : ''} viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 
 function render() {
-  if (!state.session) { app.innerHTML = loginView(); return; }
+  if (!state.session) { app.innerHTML = loginView(); if (typeof gsiMount === 'function') gsiMount(googleCredential, { locale: LANG === 'en' ? 'en' : 'zh_CN', dark: document.documentElement.dataset.theme === 'dark' }); return; }
   // 日历不再是单独的页面：它是"明细"的另一种看法（和 App 一样），state.tab = 'calendar' 只是个别名
   if (state.tab === 'calendar') { state.tab = 'ledger'; state.calendarMode = true; }
   // 账单详情是一整页（和 App 一样）：盖住当前页面，底栏收起；退回来时列表还停在原来的位置
@@ -966,7 +972,8 @@ function loginView() {
   const heading = { login: tr('登录', 'Sign in'), register: tr('注册新账号', 'Create an account'), forgot: tr('找回密码', 'Reset password'), reset: tr('设置新密码', 'Set a new password'), sent: tr('查收邮件', 'Check your email') }[mode];
   const email = `<label class="f">${tr('邮箱', 'Email')}<input id="l-email" type="email" autocomplete="username" inputmode="email" value="${h(state.authEmail || '')}"></label>`;
   if (state.googleOn === undefined) { state.googleOn = false; cloudFetch('/auth/v1/settings', { headers: { apikey: state.cfg.key } }).then((r) => r.json()).then((j) => { if (j?.external?.google) { state.googleOn = true; if (!state.session) render(); } }).catch(() => {}); }
-  const googleBox = state.googleOn && (mode === 'login' || mode === 'register') ? `<a class="btn google-btn" href="${state.cfg.url.replace(/\/+$/, '')}/auth/v1/authorize?provider=google&redirect_to=${HERE}">${GOOGLE_G}${tr('使用 Google 账号登录', 'Continue with Google')}</a>` : '';
+  // Google 登录：放 Google 自己的按钮（gsi.js）；它加载不了时，里面这个旧按钮照旧跳转登录
+  const googleBox = state.googleOn && (mode === 'login' || mode === 'register') ? `<div class="gsi-slot"><a class="btn google-btn" href="${state.cfg.url.replace(/\/+$/, '')}/auth/v1/authorize?provider=google&redirect_to=${HERE}">${GOOGLE_G}${tr('使用 Google 账号登录', 'Continue with Google')}</a></div>` : '';
   // 邮件已发出：告诉用户发到哪了、接下来点什么，并能重发
   // 注册后的激活：和 App 一样——"账户激活邮件已发送"，点"已激活"用刚输的账号密码直接登录（密码只留在内存里）
   const sentBox = mode === 'sent' ? (state.sentKind === 'recovery'
