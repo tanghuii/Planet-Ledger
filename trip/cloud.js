@@ -5,7 +5,7 @@ const ls = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } },
   set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
-const C = { session: null, nick: '', reqs: [], google: false, state: 'off', msg: '', last: 0, dirty: ls.get('trip.dirty', {}), v: 0, since: ls.get('trip.since', ''), running: null, again: false, t: 0 };
+const C = { session: null, nick: '', planet: '', nickLoaded: false, reqs: [], google: false, state: 'off', msg: '', last: 0, dirty: ls.get('trip.dirty', {}), v: 0, since: ls.get('trip.since', ''), running: null, again: false, t: 0 };
 const enc = encodeURIComponent;
 const persist = () => { ls.set('trip.dirty', C.dirty); ls.set('trip.since', C.since); };
 const meta = (t) => ({ name: t.name, cur: t.cur, planet: t.planet, members: t.members, ...(t.settle ? { settle: t.settle } : {}), ...(t.dest?.length ? { dest: t.dest } : {}), ...(t.linked ? { linked: t.linked } : {}) });
@@ -18,10 +18,14 @@ function saveSession(o) {
   ls.set('hl.session', C.session);
 }
 const NICK_ID = 14;
+/** 自己的星球（和行星记账「我的星球」同一项设置：value 是星球的 key，如 earth）。 */
+const PLANET_ID = 12;
 async function loadNick() {
   try {
-    const rows = await api('GET', `/rest/v1/records?select=id,data&kind=eq.setting&id=in.(${NICK_ID},13)&deleted=is.false`);
+    const rows = await api('GET', `/rest/v1/records?select=id,data&kind=eq.setting&id=in.(${NICK_ID},${PLANET_ID},13)&deleted=is.false`);
     C.nick = String(rows.find((r) => r.id === NICK_ID)?.data?.value ?? '').trim();
+    C.planet = String(rows.find((r) => r.id === PLANET_ID)?.data?.value ?? '').trim().toLowerCase();
+    C.nickLoaded = true;
     let a = rows.find((r) => r.id === 13)?.data?.value;
     if (typeof a === 'string') { try { a = JSON.parse(a); } catch (e) { a = null; } }
     if (Number.isInteger(Number(a?.ym)) && Number.isInteger(Number(a?.i))) C.monthAnchor = { ym: Number(a.ym), i: ((Number(a.i) % 9) + 9) % 9 };
@@ -32,6 +36,11 @@ async function setNick(nick) {
   if (!nick || nick === C.nick) return;
   await api('POST', '/rest/v1/records?on_conflict=user_id,kind,id', [{ user_id: C.session.user, kind: 'setting', id: NICK_ID, deleted: false, data: { id: NICK_ID, key: 'nickname', value: nick } }], { prefer: 'resolution=merge-duplicates,return=minimal' });
   C.nick = nick;
+}
+async function setPlanet(key) {
+  if (!key || key === C.planet) return;
+  await api('POST', '/rest/v1/records?on_conflict=user_id,kind,id', [{ user_id: C.session.user, kind: 'setting', id: PLANET_ID, deleted: false, data: { id: PLANET_ID, key: 'planet', value: key } }], { prefer: 'resolution=merge-duplicates,return=minimal' });
+  C.planet = key;
 }
 
 function bases() {
@@ -110,7 +119,7 @@ function signOut() {
   forget();
 }
 function forget() {
-  C.session = null; C.nick = ''; C.reqs = []; C.ledgerInfo = null; C.monthAnchor = null; C.state = 'off';
+  C.session = null; C.nick = ''; C.planet = ''; C.nickLoaded = false; C.reqs = []; C.ledgerInfo = null; C.monthAnchor = null; C.state = 'off';
   S.trips = []; S.tid = null;
   C.dirty = {}; C.since = ''; persist(); ls.set('trip.user', null); save();
 }
@@ -133,6 +142,7 @@ async function afterLogin() {
   for (const t of S.trips.filter((x) => !x.cloud)) C.dirty[`t|${t.id}`] = ++C.v;
   persist(); save();
   await sync();
+  if (typeof maybeWelcome === 'function') maybeWelcome();
 }
 
 async function createRemote(t) {

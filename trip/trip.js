@@ -55,7 +55,7 @@ const WK = '日一二三四五六';
 /** 英文计数：1 person / 3 people。 */
 const nEn = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; } };
-const S = { trips: load(), tid: null, tab: 'bills', m: null, g: null, sel: null };
+const S = { trips: load(), tid: null, tab: 'bills', m: null, g: null, w: null, sel: null };
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S.trips)); } catch (e) {} };
 const app = document.getElementById('app');
 
@@ -659,16 +659,43 @@ function gateView() {
   </div>`;
 }
 
+// ---------------------------------------------------------------- 新手向导：第一次用旅行记账时只问两件事，名字和自己的星球
+// 名字就是昵称（id 14），星球是「我的星球」（id 12），都和行星记账同一项设置。已经有账本、两样都设过、
+// 或者正在通过邀请链接加入（加入页自己会问名字和星球）的不弹；走完或跳过都记在本机，不再弹。
+function maybeWelcome() {
+  if (!C.session || !C.nickLoaded || S.w || ls.get('trip.welcomed', false)) return;
+  if (S.trips.length || (C.nick && C.planet) || S.g?.invite || ls.get('trip.pendingInvite', null)) { ls.set('trip.welcomed', true); return; }
+  S.w = { name: C.nick, planet: PLANETS_NINE.some((q) => q.key === C.planet) ? C.planet : 'earth' };
+  render();
+}
+function welcomeView() {
+  const w = S.w, p = PLANETS_NINE.find((q) => q.key === w.planet) ?? PLANETS_NINE[2];
+  const mp = typeof IS_MP !== 'undefined' && IS_MP;
+  return `<div class="wel">
+    <button class="btn link plain wel-skip" data-act="w-skip">${tr('跳过', 'Skip')}</button>
+    <div class="wel-hero">${planetSvg(p, { px: 72 })}</div>
+    <h1 class="wel-title">${tr('欢迎来到行星旅行记账', 'Welcome to Planet Trip Split')}</h1>
+    <p class="muted wel-lead">${tr('和同伴一起记账，旅行结束一键算清', 'Log trip expenses together and settle up in one tap')}</p>
+    <label class="f">${tr('你在账本里的名字', 'Your name in trips')}<input data-f="name" type="${mp ? 'nickname' : 'text'}" maxlength="12" placeholder="${tr('例如：小王', 'e.g. Alex')}" value="${h(w.name ?? '')}" autocomplete="nickname" enterkeyhint="done"></label>
+    ${mp ? `<p class="muted small wel-hint">${tr('点输入框，可以直接选用微信昵称', 'Tap the box to use your WeChat nickname')}</p>` : ''}
+    <div><span class="lbl">${tr('选择你的星球', 'Choose your planet')}</span>
+      <div class="wel-grid">${PLANETS_NINE.map((q) => `<button class="${q.key === w.planet ? 'on' : ''}" data-act="w-planet" data-v="${q.key}" aria-pressed="${q.key === w.planet}">${planetSvg(q, { px: 30, spin: false })}<span>${h(planetName(q))}</span></button>`).join('')}</div></div>
+    <div class="err" id="err"></div>
+    <button class="btn primary wel-go" data-act="w-go">${tr('开始', 'Start')}</button>
+  </div>`;
+}
+
 function render() {
   const sc = app.querySelector('.modal .card')?.scrollTop ?? 0;
   const t = trip();
   if (!t) S.tid = null;
   if (!C.session || S.g?.invite) S.m = null;
-  app.innerHTML = !C.session || S.g?.invite ? gateView() : (t ? tripView(t) : homeView()) + modalView();
+  if (!C.session || S.g?.invite) S.w = null;
+  app.innerHTML = !C.session || S.g?.invite ? gateView() : S.w ? welcomeView() : (t ? tripView(t) : homeView()) + modalView();
   if ((!C.session || S.g?.invite) && typeof gsiMount === 'function') gsiMount(gateGoogle, { text: S.g?.invite ? 'signin_with' : 'continue_with', locale: tr('zh_CN', 'en'), dark: document.documentElement.dataset.theme === 'dark' });
   const mc = app.querySelector('.modal .card');
   if (mc) mc.scrollTop = sc;
-  document.body.style.overflow = S.m ? 'hidden' : '';
+  document.body.style.overflow = S.m || S.w ? 'hidden' : '';
   arcPlace();
   noteForLedger();
 }
@@ -765,10 +792,19 @@ app.addEventListener('click', async (e) => {
   if (a === 'bg') { if (e.target === el) { S.m = null; render(); } return; }
   switch (a) {
     case 'close': S.m = null; break;
+    case 'w-planet': S.w.planet = v; break;
+    case 'w-skip': ls.set('trip.welcomed', true); S.w = null; break;
+    case 'w-go': {
+      const name = (S.w.name ?? '').trim().slice(0, 12), planet = S.w.planet;
+      if (!name) { err(tr('起一个名字吧', 'Pick a name')); app.querySelector('.wel [data-f="name"]')?.focus(); return; }
+      ls.set('trip.welcomed', true); S.w = null; render();
+      try { await setNick(name); await setPlanet(planet); } catch (e2) { toast(e2.message); }
+      render(); return;
+    }
     case 'home': S.tid = null; S.tab = 'bills'; S.sel = null; history.replaceState(null, '', location.pathname); break;
     case 'open': S.tid = el.dataset.id; S.tab = 'bills'; scrollTo(0, 0); break;
     case 'tab': S.tab = v; S.sel = null; break;
-    case 'new-trip': S.m = { type: 'trip', name: '', cur: S.trips[0]?.cur ?? 'EUR', settle: 'base', dest: [], planet: PLANETS_NINE[Math.floor(Math.random() * 9)].key, members: [{ id: uid(), name: shortName() || tr('我', 'Me'), uid: C.session?.user }], newm: '' }; break;
+    case 'new-trip': S.m = { type: 'trip', name: '', cur: S.trips[0]?.cur ?? 'EUR', settle: 'base', dest: [], planet: PLANETS_NINE[Math.floor(Math.random() * 9)].key, members: [{ id: uid(), name: shortName() || tr('我', 'Me'), uid: C.session?.user, ...(C.planet ? { planet: C.planet } : {}) }], newm: '' }; break;
     case 'edit-trip': S.m = { type: 'trip', id: t.id, name: t.name, cur: t.cur, settle: t.settle ?? 'base', dest: [...(t.dest ?? [])], planet: t.planet, members: t.members.map((p) => ({ ...p })), newm: '' }; break;
     case 'planet': m.planet = v; break;
     case 'madd': if (!m.newm.trim()) return; m.members.push({ id: uid(), name: m.newm.trim() }); m.newm = ''; render(); app.querySelector('[data-f="newm"]')?.focus(); return;
@@ -892,7 +928,7 @@ app.addEventListener('click', async (e) => {
     case 'link': return openLink(t);
     case 'link-me': m.mid = v; break;
     case 'link-go': return runLink(t, el);
-    case 'join-num': S.m = { type: 'joinnum', num: '', name: shortName(), planet: PLANETS_NINE[Math.floor(Math.random() * 9)].key }; break;
+    case 'join-num': S.m = { type: 'joinnum', num: '', name: shortName(), planet: C.planet || PLANETS_NINE[Math.floor(Math.random() * 9)].key }; break;
     case 'join-req': {
       const n = (m.num ?? '').trim(), name = (m.name ?? '').trim();
       if (!/^\d{4}$/.test(n)) return err(tr('请填写 4 位账本编号。', 'Please enter the 4-digit trip code.'));
@@ -943,7 +979,7 @@ app.addEventListener('click', async (e) => {
 });
 
 app.addEventListener('input', (e) => {
-  const f = e.target.dataset.f, m = S.m ?? S.g;
+  const f = e.target.dataset.f, m = S.w ?? S.m ?? S.g;
   if (!f || !m) return;
   // 每个分支只改自己那一项：以前「按金额」的输入会接着落到最后的 m[f] = …，把整张 m.amt 换成一个字符串，之后输的都记不上
   if (f === 'amt') m.amt[e.target.dataset.i] = e.target.value;

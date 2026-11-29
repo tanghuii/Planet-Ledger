@@ -157,7 +157,9 @@ function edDefaultAccount(accs) {
   const pick = accs.filter((a) => uses.get(a.id) > 0 && edAcctCur(a) === HOME)
     .sort((x, y) => uses.get(y.id) - uses.get(x.id) || (last.get(y.id) ?? 0) - (last.get(x.id) ?? 0))[0];
   const prev = store.get('hl.lastAccount', 0);
-  return pick?.id ?? (accs.some((a) => a.id === prev) ? prev : accs[0]?.id ?? 0);
+  // 小程序里最近没记过账：默认用微信（小程序用户大多用微信付款）
+  const wx = typeof IS_MP !== 'undefined' && IS_MP ? accs.find((a) => /微信|wechat/i.test(a.name))?.id : null;
+  return pick?.id ?? (accs.some((a) => a.id === prev) ? prev : wx ?? accs[0]?.id ?? 0);
 }
 /** 金额按什么币种输入：自己选过的；新记的跟着账户走；改外币账单时是它原来的币种；其余是主货币。 */
 function edCur(e) {

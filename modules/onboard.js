@@ -1,4 +1,6 @@
 // 使用向导：六步（欢迎 + 用户名、是不是 iPhone（是的话装快捷指令）、主货币、账户、个性化、完成）。
+// 小程序里换一套（见 obSteps）：先问用途，再问昵称和星球，日常记账的再问付款方式（默认勾着微信、主货币人民币），最后是完成页。
+// 只做旅行分账的，问完昵称和星球直接进旅行记账。
 // 新账号第一次读完数据、还没有账单、这台设备没走过向导（hl.onboarded）时自动打开；已经有账单的账号直接记成走过了。
 // 设置 → 使用向导 可以随时再打开。走完或点"跳过"都记成走过了。
 // 画在 #app 外面的一层（不受 render() 影响，输入框里打的字不会被冲掉）；背后的页面照常重画，换外观、颜色马上看得到。
@@ -7,8 +9,6 @@
 
 /** 进度条上的六颗星（当前那步的大一点、在转）。 */
 const OB_DOTS = ['mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn'];
-/** 写账户的那一步（点"下一步"时把选的账户存进去）。 */
-const OB_ACC_STEP = 3;
 /** 主货币：最常用的八种排前面，其余按原来的顺序。 */
 const OB_COMMON = ['EUR', 'CNY', 'USD', 'GBP', 'HKD', 'JPY', 'CHF', 'CAD'];
 /** 默认账户的 id（shared.js 的 DEFAULT_ACCOUNTS）：没有账单时在向导里可以取消掉。 */
@@ -53,6 +53,13 @@ function obMatch([key, zh, en], q) {
 /** 账户类型的小标签（类型号和 manage.js 的 mgTypes 一样：0 储蓄、1 投资、2 信用、3 现金）。 */
 const obTypes = () => [[0, tr('储蓄', 'Savings')], [2, tr('信用卡', 'Credit card')], [1, tr('投资', 'Investing')], [3, tr('现金', 'Cash')]];
 
+/** 小程序里：没有快捷指令、AI、语音，用户大多用微信付款、记人民币，很多是从群里的旅行账本链接进来的。 */
+const OB_MP = typeof IS_MP !== 'undefined' && IS_MP;
+/** 这次要走的几步（按顺序）。 */
+const obSteps = () => (OB_MP
+  ? (ob.use === 'trip' ? ['use', 'me'] : ['use', 'me', 'pay', 'done'])
+  : ['welcome', 'ios', 'cur', 'acc', 'style', 'done']);
+
 const ob = { el: null, open: false, shown: false, step: 0, picks: [], drop: new Set(), created: new Set(), adding: false, busy: false, err: '', note: '', seq: 0, dir: 1, nick: '', ios: null, q: '', icon: '', scAdded: false, scWarn: false };
 
 /** 这台设备上点过"添加快捷指令"。 */
@@ -76,6 +83,9 @@ function obOpen() {
   if (!state.session) return;
   Object.assign(ob, { open: true, step: 0, picks: [], adding: false, q: '', icon: '', scAdded: obScAdded(), scWarn: false, busy: false, err: '', note: '', dir: 1, nick: String(shared.get('nickname', '') || '').trim(), ios: IS_IOS ? true : null });
   ob.drop.clear(); ob.created.clear();
+  ob.use = 'both'; ob.curOpen = false;
+  // 小程序的新账本：主货币默认人民币（还没设过主货币、也没有账单时）
+  if (OB_MP && HOME !== 'CNY' && !state.data.tx.size && !shared.get('home', '')) obSetCurrency('CNY');
   if (!ob.el) {
     ob.el = document.createElement('div');
     ob.el.className = 'ob';
@@ -106,37 +116,82 @@ function obClose(mark = true) {
   render();
 }
 
+/** 去行星旅行记账（网页版是 trip/ 那一页；小程序里这个站内链接会换成打开旅行记账页）。 */
+function obGoTrip() {
+  const a = document.createElement('a');
+  a.href = 'trip/';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
 // ---------------------------------------------------------------- 画
 
 function obRender() {
   if (!ob.open || !ob.el) return;
   if (!state.session) { obClose(false); return; }
   const prev = ob.el.querySelector('.ob-body'), keep = prev && prev.dataset.step === String(ob.step) ? prev.scrollTop : 0;
-  const s = ob.step, last = s === OB_DOTS.length - 1;
-  const steps = [obWelcome, obIphone, obCurrency, obAccounts, obStyle, obFinish];
-  const dots = OB_DOTS.map((k, i) => `<span class="ob-dot${i === s ? ' on' : ''}${i < s ? ' done' : ''}">${planetSvg(k, { px: i === s ? 26 : 14, spin: i === s, face: i === s })}</span>`).join('');
+  const keys = obSteps(), s = Math.min(ob.step, keys.length - 1), key = keys[s], last = s === keys.length - 1;
+  const views = { welcome: obWelcome, ios: obIphone, cur: obCurrency, acc: obAccounts, style: obStyle, done: OB_MP ? obFinishMp : obFinish, use: obUse, me: obMe, pay: obAccounts };
+  const dots = OB_DOTS.slice(0, keys.length).map((k, i) => `<span class="ob-dot${i === s ? ' on' : ''}${i < s ? ' done' : ''}">${planetSvg(k, { px: i === s ? 26 : 14, spin: i === s, face: i === s })}</span>`).join('');
   ob.el.setAttribute('aria-label', tr('使用向导', 'Setup guide'));
   // iPhone 上装快捷指令那一步：大按钮就是"添加快捷指令"，只能用小字"暂不添加"跳过（会先提醒一次）
-  const scStepNow = s === 1 && IS_IOS && typeof IMP_SHORTCUT_URL !== 'undefined';
+  const scStepNow = key === 'ios' && IS_IOS && typeof IMP_SHORTCUT_URL !== 'undefined';
   const addBtn = (cls) => `<a class="btn primary ${cls}" href="${IMP_SHORTCUT_URL}" target="_blank" rel="noopener" data-ob="sc-add">＋ ${tr('添加快捷指令', 'Add the Shortcut')}</a>`;
   const foot = scStepNow
     ? (ob.scAdded ? `<button class="btn primary ob-next" data-ob="next">${tr('已添加，下一步', 'Added, next')}</button>`
       : `${addBtn('ob-next')}<button class="ob-later" data-ob="sc-skip">${tr('暂不添加', 'Not now')}</button>`)
-    : `<button class="btn primary ob-next" data-ob="next" ${ob.busy ? 'disabled' : ''}>${ob.busy ? tr('请稍候…', 'Please wait…') : last ? tr('开始记账', 'Start') : tr('下一步', 'Next')}</button>`;
+    : `<button class="btn primary ob-next" data-ob="next" ${ob.busy ? 'disabled' : ''}>${ob.busy ? tr('请稍候…', 'Please wait…') : last ? (key === 'me' ? tr('去旅行记账', 'Go to trips') : tr('开始记账', 'Start')) : tr('下一步', 'Next')}</button>`;
   const warn = scStepNow && ob.scWarn ? `<div class="ob-warn" role="alertdialog" aria-modal="true" aria-label="${tr('未添加快捷指令', 'Shortcut not added')}"><div class="card ob-warncard">
       <b>${tr('未添加快捷指令', 'Shortcut not added')}</b>
       <p>${tr('不添加快捷指令，导入账单时需手动下载并选择文件，使用难度将明显增加。添加只需一次，建议现在完成。', 'Without the Shortcut, importing a statement means downloading and picking the file by hand every time. It takes one tap to add.')}</p>
       ${addBtn('ob-warnadd')}<button class="ob-later" data-ob="sc-force">${tr('仍然跳过', 'Skip anyway')}</button></div></div>` : '';
   obKeepPages(() => {
     ob.el.innerHTML = `<div class="ob-head">
-      <button class="ob-back" data-ob="back" aria-label="${tr('返回', 'Back')}"${s ? '' : ' hidden'}>${hmSvg(ICONS.back.d)}</button>
-      <div class="ob-dots" role="progressbar" aria-valuemin="1" aria-valuemax="${OB_DOTS.length}" aria-valuenow="${s + 1}">${dots}</div>
+      <button class="ob-back" data-ob="back" aria-label="${tr('返回', 'Back')}"${s ? '' : ' style="visibility:hidden" aria-hidden="true" tabindex="-1"'}>${hmSvg(ICONS.back.d)}</button>
+      <div class="ob-dots" role="progressbar" aria-valuemin="1" aria-valuemax="${keys.length}" aria-valuenow="${s + 1}">${dots}</div>
       <button class="ob-skip" data-ob="skip"${scStepNow ? ' hidden' : ''}>${tr('跳过', 'Skip')}</button></div>
-    <div class="ob-body" data-step="${s}"><div class="ob-step${prev && prev.dataset.step !== String(s) ? (ob.dir > 0 ? ' in-r' : ' in-l') : ''}">${steps[s]()}</div></div>
+    <div class="ob-body" data-step="${s}"><div class="ob-step${prev && prev.dataset.step !== String(s) ? (ob.dir > 0 ? ' in-r' : ' in-l') : ''}">${views[key]()}</div></div>
     <div class="ob-foot">${ob.err ? `<p class="err ob-err">${h(ob.err)}</p>` : ''}${foot}</div>${warn}`;
   });
   const body = ob.el.querySelector('.ob-body');
   if (keep) body.scrollTop = keep;
+}
+
+/** 小程序第一步：想用来做什么（后面只问需要的）。 */
+function obUse() {
+  const opt = (v, icon, title, sub) => `<button class="ob-opt${ob.use === v ? ' on' : ''}" data-ob="use" data-v="${v}" aria-pressed="${ob.use === v}">
+      <span class="ob-optic">${icon}</span><span class="ob-optt"><b>${title}</b><small>${sub}</small></span><i class="ob-ck">${ob.use === v ? hmSvg(ICONS.check.d) : ''}</i></button>`;
+  return `<div class="ob-center">
+    <div class="ob-hero">${typeof plLoginHero === 'function' ? plLoginHero() : planetSvg(PLANET_BRAND, { px: 96 })}</div>
+    <h1 class="ob-title">${tr('想用行星账本做什么？', 'What brings you here?')}</h1>
+    <p class="muted ob-lead">${tr('选一个，后面只问需要的', 'Pick one and we\'ll only ask what you need')}</p></div>
+    <div class="ob-opts">
+      ${opt('daily', iconTile('receipt'), tr('日常记账', 'Everyday budgeting'), tr('收支、预算、导入微信账单', 'Spending, budgets, WeChat Pay imports'))}
+      ${opt('trip', iconTile('plane'), tr('和朋友旅行分账', 'Split trip costs with friends'), tr('共同记账，一键结算', 'Log together, settle up in one tap'))}
+      ${opt('both', iconTile('sparkle'), tr('两个都要', 'Both'), tr('推荐', 'Recommended'))}</div>`;
+}
+
+/** 小程序第二步：昵称（可以直接选用微信昵称）+ 我的星球。 */
+function obMe() {
+  return `<h2 class="ob-h">${tr('怎么称呼你？', 'What should we call you?')}</h2>
+    <p class="muted ob-lead">${tr('旅行账本里，同伴也会看到这个名字和星球', 'Your trip companions see this name and planet too')}</p>
+    <label class="ob-nick"><span>${tr('昵称', 'Nickname')}</span><input id="ob-nick" type="${OB_MP ? 'nickname' : 'text'}" value="${h(ob.nick)}" placeholder="${tr('例如：小王', 'e.g. Alex')}" maxlength="12" autocomplete="nickname" enterkeyhint="done"></label>
+    ${OB_MP ? `<p class="muted small ob-hint">${tr('点输入框，可以直接选用微信昵称', 'Tap the box to use your WeChat nickname')}</p>` : ''}
+    <div class="card ob-card"><span class="ap-h">${tr('我的星球', 'My planet')}</span>${plMineGrid()}</div>`;
+}
+
+/** 小程序的完成页：三件马上能做的事，点了直接去。 */
+function obFinishMp() {
+  const mine = plMine(), p = mine ?? PLANET_BRAND;
+  const wx = [...state.data.account.values()].find((a) => !a.archived && /微信|wechat/i.test(a.name));
+  const todo = (go, icon, title, sub) => `<button class="ob-todo" data-ob="go" data-v="${go}">${icon}<span class="ob-optt"><b>${title}</b><small>${sub}</small></span><span class="ob-go">›</span></button>`;
+  return `<div class="ob-center ob-fin">
+    <div class="ob-big">${planetSvg(p, { px: 96, mood: 1 })}</div>
+    <h1 class="ob-title">${tr(`准备好了，${h(ob.nick.trim() || '朋友')}！`, `You're all set, ${h(ob.nick.trim() || 'friend')}!`)}</h1>
+    <p class="muted ob-lead">${tr(`主货币 ${h(HOME)}${wx ? ' · 默认用微信付款' : ''}`, `Main currency ${h(HOME)}${wx ? ' · WeChat Pay by default' : ''}`)}</p></div>
+    <div class="ob-todos">
+      ${todo('add', iconTile('plus'), tr('记第一笔', 'Log your first expense'), tr('点底部 ＋，默认微信付款', 'Tap ＋ at the bottom'))}
+      ${ob.use !== 'trip' ? todo('import', iconTile('upload'), tr('导入微信账单', 'Import a WeChat Pay bill'), tr('微信 › 我 › 服务 › 钱包 › 账单 › 下载账单', 'WeChat › Me › Services › Wallet › Bills › Download')) : ''}
+      ${todo('trip', iconTile('plane'), tr('和朋友旅行分账', 'Split a trip with friends'), tr('新建账本，发到群里一起记', 'Create a trip and share it in your group chat'))}</div>`;
 }
 
 function obWelcome() {
@@ -178,12 +233,15 @@ function obAccounts() {
         <label class="ob-bal"><span>${h(p.currency ? ((SYMBOL[p.currency] ?? '').trim() || p.currency) : sym)}</span><input data-k="${h(p.k)}" inputmode="decimal" autocomplete="off" placeholder="${tr('初始余额', 'Opening balance')}" value="${h(p.init)}" aria-label="${tr('初始余额', 'Opening balance')}"></label>
         <button class="ob-x" data-ob="unpick" data-v="${h(p.k)}" aria-label="${tr('移除', 'Remove')}">✕</button></div>
       <div class="ob-types">${obTypes().map(([t, n]) => `<button class="chip${p.type === t ? ' on' : ''}" data-ob="type" data-v="${h(p.k)}" data-t="${t}">${n}</button>`).join('')}</div></div>`).join('');
-  return `<h2 class="ob-h">${tr('选择您使用的银行或支付钱包', 'Which wallets and banks do you use?')}</h2>
+  const curLine = OB_MP ? `<div class="card ob-curline"><span>${tr('主货币', 'Main currency')} <b>${h(HOME)}</b></span><button class="btn link" data-ob="cur-open" aria-expanded="${!!ob.curOpen}">${ob.curOpen ? tr('收起', 'Done') : tr('更改', 'Change')}</button></div>
+    ${ob.curOpen ? `<div class="ob-cur">${OB_COMMON.filter((c) => FX_CODES.includes(c)).map((c) => `<button class="${c === HOME ? 'on' : ''}" data-ob="cur" data-v="${c}" aria-pressed="${c === HOME}" ${ob.busy ? 'disabled' : ''}><span class="ob-flag">${hmFlag(c)}</span><b>${c}</b></button>`).join('')}</div>` : ''}` : '';
+  return `<h2 class="ob-h">${OB_MP ? tr('平时用什么付款？', 'How do you usually pay?') : tr('选择您使用的银行或支付钱包', 'Which wallets and banks do you use?')}</h2>
+    ${OB_MP ? `<p class="muted ob-lead">${tr('记一笔时默认用微信，随时能换。可多选', 'New entries default to WeChat Pay. Pick all that apply')}</p>` : ''}
     ${ob.note ? `<div class="ob-note">${h(ob.note)}</div>` : ''}
     <div class="ob-findrow"><label class="ob-search">${SEARCH_SVG}<input id="ob-q" type="search" value="${h(ob.q)}" placeholder="${tr('搜索银行', 'Search banks')}" autocomplete="off" enterkeyhint="search"></label>
       <button class="btn link ob-manual" data-ob="other" aria-expanded="${ob.adding}">${tr('手动添加', 'Add manually')}</button></div>
     <div id="ob-list">${obList()}</div>
-    ${rows ? `<div class="card ob-new">${rows}</div>` : ''}`;
+    ${rows ? `<div class="card ob-new">${rows}</div>` : ''}${curLine}`;
 }
 
 /** 一个格子：品牌标志（现金是硬币图标）+ 名字；选上的描边打勾。 */
@@ -205,11 +263,11 @@ function obList() {
     if (!hits.length) return `<p class="muted ob-miss">${tr(`未找到「${h(ob.q.trim())}」，请输入银行名称添加，并选择图标`, `No match for “${h(ob.q.trim())}”. Enter the bank name and pick an icon:`)}</p>${obAddForm(true)}`;
     return `<div class="ob-tiles">${hits.map(obTile).join('')}</div>${ob.adding ? obAddForm(true) : ''}`;
   }
-  const groups = OB_GROUPS.map(([gid, name, list]) => {
+  const groups = (OB_MP ? OB_GROUPS.filter((g) => g[0] === 'cn') : OB_GROUPS).map(([gid, name, list]) => {
     const per = 4 * (OB_ROWS[gid] ?? 3), items = obOrdered(gid, list), pages = [];
     for (let i = 0; i < items.length; i += per) pages.push(items.slice(i, i + per));
     const dots = pages.length > 1 ? `<div class="ob-pdots" data-g="${gid}">${pages.map((_, i) => `<i${i ? '' : ' class="on"'}></i>`).join('')}</div>` : '';
-    return `<div class="ob-gh"><span>${name()}</span></div>
+    return `${OB_MP ? '' : `<div class="ob-gh"><span>${name()}</span></div>`}
       <div class="ob-pages" data-g="${gid}">${pages.map((pg) => `<div class="ob-tiles ob-page">${pg.map(obTile).join('')}</div>`).join('')}</div>${dots}`;
   }).join('');
   return groups + (ob.adding ? obAddForm() : '');
@@ -364,8 +422,13 @@ async function obClick(e) {
     case 'next': {
       if (ob.busy) return;
       ob.err = '';
-      if (ob.step === OB_DOTS.length - 1) { obClose(true); return; }
-      if (ob.step === 0) {
+      const keys = obSteps(), key = keys[ob.step];
+      if (key === 'me') {
+        // 小程序：昵称和星球问过了，旅行记账那边就不用再问一遍（两页共用本机存储）
+        try { localStorage.setItem('trip.welcomed', 'true'); } catch { /* 存不了就算了 */ }
+      }
+      if (ob.step === keys.length - 1 && key !== 'me') { obClose(true); return; }
+      if (key === 'welcome' || key === 'me') {
         // 用户名：必填（和手机端同步，显示在"我的"页上）
         const nick = ob.nick.trim().slice(0, 20);
         if (!nick) { ob.err = tr('起一个用户名吧', 'Pick a username'); obRender(); document.getElementById('ob-nick')?.focus(); return; }
@@ -376,7 +439,9 @@ async function obClick(e) {
           if (ob.err) break;
         }
       }
-      if (ob.step === OB_ACC_STEP) {
+      // 只做旅行分账：昵称存好就去旅行记账
+      if (key === 'me' && ob.step === keys.length - 1) { obClose(true); obGoTrip(); return; }
+      if (key === 'acc' || key === 'pay') {
         ob.busy = true; obRender();
         let ok = false;
         try { ok = await obCommit(); } catch (err) { ob.err = err.message; }
@@ -387,6 +452,15 @@ async function obClick(e) {
       break;
     }
     case 'cur': await obSetCurrency(v); return;
+    case 'use': ob.use = v; break;
+    case 'cur-open': ob.curOpen = !ob.curOpen; break;
+    case 'go': {
+      obClose(true);
+      if (v === 'trip') obGoTrip();
+      else if (v === 'add') document.querySelector('#app [data-act="new"]')?.click();
+      else if (v === 'import') { state.tab = 'me'; render(); document.getElementById('patch-file')?.click(); }
+      return;
+    }
     case 'ios': ob.ios = v === '1'; break;
     case 'sc-add':
       // 链接照常打开（快捷指令 App）；记下点过，稍后再重画（立刻重画会把正在点的链接换掉）
