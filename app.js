@@ -1573,11 +1573,21 @@ function readBills(text, name = '') {
 }
 const cIdx = (header, re) => header.findIndex((x) => re.test(x));
 
+/** 这份账单大多是另一种货币、账本又还是空的：建议先把主货币改成它再导入（不然每笔都要折算）。 */
+function patchHomeHint(p) {
+  const by = {};
+  for (const r of p.adds) { const c = r.currency || HOME; by[c] = (by[c] ?? 0) + 1; }
+  const [top, n] = Object.entries(by).sort((a, b) => b[1] - a[1])[0] ?? [];
+  if (!top || top === HOME || n < p.adds.length / 2 || state.data.tx.size > 0 || !FX_CODES.includes(top)) return '';
+  return `<div style="display:grid;gap:8px;padding:10px 12px;border-radius:14px;background:color-mix(in srgb, var(--primary) 10%, transparent)"><div class="small">${tr(`这份账单大多是 ${top}（${n} 笔），账本目前为空。建议先把主货币改为 ${top} 再导入。`, `Most of this file is in ${top} (${n} entries) and your ledger is empty. Switch the main currency to ${top} before importing.`)}</div>
+    <button class="btn primary" data-act="patch-home" data-v="${top}" ${state.loading ? 'disabled' : ''}>${tr(`主货币改为 ${top}`, `Use ${top}`)}</button></div>`;
+}
 function patchView() {
   const p = state.patch;
-  const line = (r) => `<div class="between small"><span>${r.iso} ${r.kind === KIND.TRANSFER ? h(r.account) + ' → ' + h(r.toAccount) : h([r.category, r.sub].filter(Boolean).join(' · ')) + ' ' + h(r.account)} <span class="muted">${h(r.note.slice(0, 40))}</span></span><span class="num">${money(r.cents)}</span></div>`;
+  const line = (r) => `<div class="between small"><span>${r.iso} ${r.kind === KIND.TRANSFER ? h(r.account) + ' → ' + h(r.toAccount) : h([r.category, r.sub].filter(Boolean).join(' · ')) + ' ' + h(r.account)} <span class="muted">${h(r.note.slice(0, 40))}</span></span><span class="num">${r.currency && r.orig ? `${money(r.orig, r.currency)} <span class="muted">≈ ${money(convert(r.orig, r.currency, HOME) ?? r.cents)}</span>` : money(r.cents)}</span></div>`;
   return `<div class="modal"><div class="card grid">
     <h2 style="margin:0">${p.source && p.source !== tr('修正文件', 'Fix file') ? tr('导入账单', 'Import bills') : tr('修正文件', 'Fix file')}</h2>
+    ${patchHomeHint(p)}
     ${p.source ? `<p class="muted small" style="margin:0">${tr('识别为：', 'Detected: ') + h(p.source)}${p.skipped ? tr(`，跳过 ${p.skipped} 笔（不计收支、已关闭或已退款）`, `, skipped ${p.skipped} (not counted, closed or refunded)`) : ''}${p.dup ? tr(`，${p.dup} 笔已在账本中`, `, ${p.dup} already in your ledger`) : ''}${p.bad ? tr(`，${p.bad} 行无法识别`, `, ${p.bad} rows unreadable`) : ''}</p>` : ''}
     <p class="muted" style="margin:0">${tr(`删除 ${p.deletes.length} 笔，新增 ${p.adds.length} 笔，改备注 ${p.notes.length} 笔，改账户 ${p.moves.length} 笔`, `Delete ${p.deletes.length}, add ${p.adds.length}, edit notes ${p.notes.length}, move ${p.moves.length}`)}${p.lost ? tr(`，${p.lost} 笔未找到`, `, ${p.lost} not found`) : ''}${p.bad ? tr(`，${p.bad} 行无效（日期、金额或账户有误）`, `, ${p.bad} invalid rows`) : ''}</p>
     ${p.deletes.length ? `<div><b class="out">${tr('删除', 'Delete')}</b>${p.deletes.map((d) => line(d.row)).join('')}</div>` : ''}
@@ -1592,15 +1602,17 @@ function patchView() {
 async function applyPatch() {
   const p = state.patch, user = state.session.user, records = [];
   const cats = [...state.data.category.values()];
+  // 新记录的 id：取一次基数往上数（newId() 带随机数，每次都取再加序号，同一毫秒里会撞号，云端整批拒收）
+  const base = newId();
   let seq = 0;
   // 分类按名字找，没有就新建（和手机端导入表格时一样）
   const category = (name, sub, income) => {
     name = name || '其他';
     let top = cats.find((c) => !c.parentId && !!c.isIncome === income && c.name === name);
-    if (!top) { top = { id: newId() + seq++, name, icon: iconKey(name), isIncome: income, sortOrder: cats.length, parentId: 0 }; cats.push(top); records.push({ user_id: user, kind: 'category', id: top.id, data: top, deleted: false }); }
+    if (!top) { top = { id: base + seq++, name, icon: iconKey(name), isIncome: income, sortOrder: cats.length, parentId: 0 }; cats.push(top); records.push({ user_id: user, kind: 'category', id: top.id, data: top, deleted: false }); }
     if (!sub || sub === name) return top.id;
     let leaf = cats.find((c) => c.parentId === top.id && c.name === sub);
-    if (!leaf) { const icon = iconKey(sub); leaf = { id: newId() + seq++, name: sub, icon: icon === 'tag' ? top.icon : icon, isIncome: income, sortOrder: cats.length, parentId: top.id }; cats.push(leaf); records.push({ user_id: user, kind: 'category', id: leaf.id, data: leaf, deleted: false }); }
+    if (!leaf) { const icon = iconKey(sub); leaf = { id: base + seq++, name: sub, icon: icon === 'tag' ? top.icon : icon, isIncome: income, sortOrder: cats.length, parentId: top.id }; cats.push(leaf); records.push({ user_id: user, kind: 'category', id: leaf.id, data: leaf, deleted: false }); }
     return leaf.id;
   };
   const account = (name) => [...state.data.account.values()].find((a) => a.name === name)?.id ?? 0;
@@ -1613,7 +1625,7 @@ async function applyPatch() {
     // 外币：按原币金额和现在的汇率折成主币种（表格里的「金额」是按导出那边的主币种算的，和这个账号的主币种不一定一样）；取不到汇率才用「金额」
     const home = r.currency && r.orig ? convert(r.orig, r.currency, HOME) ?? r.cents : r.cents;
     const t = {
-      id: newId() + seq++, amountCents: home, kind: r.kind, categoryId: transfer ? 0 : category(r.category, r.sub, r.kind === KIND.INCOME),
+      id: base + seq++, amountCents: home, kind: r.kind, categoryId: transfer ? 0 : category(r.category, r.sub, r.kind === KIND.INCOME),
       accountId: account(r.account), toAccountId: transfer ? account(r.toAccount) : 0, ledgerId: ledger(r.ledger), date: r.date, note: r.note, tags: r.tags,
       reimburse: r.kind === KIND.EXPENSE ? r.reimburse : 0, createdAt: Date.now(), currency: r.currency && r.orig ? r.currency : '', origCents: r.currency && r.orig ? r.orig : 0, excluded: false, offsetOf: 0, offsetParts: '',
     };
@@ -1702,6 +1714,12 @@ app.addEventListener('click', async (ev) => {
       break;
     }
     case 'patch-cancel': state.patch = null; state.error = ''; render(); break;
+    case 'patch-home': {
+      // 账本是空的，改主货币不用折算什么；改完按新的主货币重新读一遍文件
+      state.loading = true; render();
+      try { await hmSetHome(v, () => {}); state.patch = readBills(state.patchText ?? '', state.patchName); state.error = ''; } catch (e) { state.error = e.message; }
+      state.loading = false; render(); break;
+    }
     case 'patch-apply':
       state.loading = true; state.error = ''; render();
       try { await applyPatch(); state.patch = null; } catch (e) { state.error = tr('未完成，可再次点击：', 'Not finished, try again: ') + e.message; }
@@ -1788,7 +1806,8 @@ app.addEventListener('change', async (ev) => {
     const f = ev.target.files[0];
     try {
       if (/\.(xlsx|xls|numbers)$/i.test(f.name || '')) throw new Error(tr('暂不支持直接导入 Excel / Numbers 文件，请先另存为 CSV 后再导入。', 'Excel / Numbers files aren\'t supported yet. Save as CSV first, then import.'));
-      state.patch = readBills(billText(new Uint8Array(await f.arrayBuffer())), f.name); state.error = '';
+      state.patchText = billText(new Uint8Array(await f.arrayBuffer())); state.patchName = f.name;
+      state.patch = readBills(state.patchText, f.name); state.error = '';
     } catch (e) { state.error = e.message; }
     ev.target.value = '';
     render(); return;
