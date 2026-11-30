@@ -106,6 +106,18 @@
 .invite b { font-size: 16px; }
 .invite small { opacity: .85; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .invite .go { font-size: 24px; opacity: .8; }
+.invite .inv-avs { flex: none; }
+.invite .inv-avs .av { width: 26px; height: 26px; margin-left: -9px; }
+.invite .inv-avs .av:first-child { margin-left: 0; }
+/* 邀请窗口：谁已加入 */
+.jl { display: grid; gap: 6px; padding: 12px; border-radius: 18px; background: color-mix(in srgb, var(--primary) 7%, transparent); }
+.jl-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 2px; }
+.jl-row { display: flex; align-items: center; gap: 10px; min-height: 34px; }
+.jl-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jl-st { font-size: 12px; padding: 2px 9px; border-radius: 999px; background: color-mix(in srgb, var(--muted) 14%, transparent); color: var(--muted); flex: none; }
+.jl-row.on .jl-st { background: color-mix(in srgb, var(--income) 16%, transparent); color: var(--income); }
+.jl-row:not(.on) .av { opacity: .45; filter: grayscale(.6); }
+.jl-tip { margin: 2px 0 0; }
 .invite-text { min-height: 104px; font-size: 14px; line-height: 1.6; resize: none; }
 .gate { max-width: 440px; padding-top: 6vh; display: grid; gap: 14px; }
 /* 语言开关：登录页右上角（和行星记账登录页一样），"账号与同步"里单独一行 */

@@ -233,7 +233,7 @@ function tripView(t) {
         <div class="right"><div class="muted small">${tr('账单', 'Expenses')}</div><b class="num">${tr(`${exps(t).length} 笔`, exps(t).length)}</b></div></div></div>
     ${pendingFor(t).length ? `<button class="card click req-banner" data-act="reqs"><span class="badge">${pendingFor(t).length}</span><span class="txt">${tr('人申请加入此账本，等待你审批', pendingFor(t).length === 1 ? 'request to join is waiting for your approval' : 'requests to join are waiting for your approval')}</span><span class="go">›</span></button>` : ''}
     <button class="invite" data-act="share"><span class="ic">${svg(INVITE_ICON)}</span>
-      <span class="txt"><b>${tr('邀请同行的人', 'Invite travel companions')}</b><small>${tr(`已加入 ${t.members.filter((m) => m.uid).length}/${n} 人 · 发送链接，共同记账`, `${t.members.filter((m) => m.uid).length}/${n} joined · Send a link to split expenses together`)}</small></span><span class="go">›</span></button>
+      <span class="txt"><b>${tr('邀请同行的人', 'Invite travel companions')}</b><small>${tr(`已加入 ${joined(t).length}/${n} 人 · 发送链接，共同记账`, `${joined(t).length}/${n} joined · Send a link to split expenses together`)}</small></span>${joined(t).length ? `<span class="avs inv-avs">${joined(t).slice(0, 3).map((m) => avatar(t, m.id)).join('')}</span>` : ''}<span class="go">›</span></button>
     <button class="card click to-ledger" data-act="link">${planetSvg(PLANET_BRAND, { px: 30, spin: false })}<span class="txt"><b>${tr('同步到行星记账', 'Sync to Planet Ledger')}</b><small>${tr('将本人分摊的支出记入个人账本', 'Add your share to your personal ledger')}</small></span><span class="go">›</span></button>
     <div class="seg tseg">${tabs.map(([k, l]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-v="${k}">${l}</button>`).join('')}</div>
     <div class="stack">${body}</div>
@@ -584,9 +584,18 @@ function inviteText(t, m) {
   return tr(`${m.nick.trim() || '朋友'} 邀请你加入「${t.name}」旅行共同账本，以便分账。点击链接即可加入：\n${inviteUrl(m)}`,
     `${m.nick.trim() || 'A friend'} invited you to "${t.name}", a shared trip ledger for splitting expenses. Join with this link:\n${inviteUrl(m)}`);
 }
+const joined = (t) => t.members.filter((m) => m.uid);
+/** 邀请窗口里的成员名单：谁已经加入（用账号登录过这个账本），谁还没有。 */
+function joinedView(t) {
+  const list = [...joined(t), ...t.members.filter((m) => !m.uid)], k = joined(t).length;
+  return `<div class="jl"><div class="jl-head"><b>${tr('谁已加入', 'Who has joined')}</b><span class="muted small">${tr(`${k}/${t.members.length} 人`, `${k} of ${t.members.length}`)}</span></div>
+    ${list.map((m) => `<div class="jl-row ${m.uid ? 'on' : ''}">${avatar(t, m.id)}<span class="jl-name">${h(m.name)}${meTag(m)}</span><span class="jl-st">${m.uid ? tr('已加入', 'Joined') : tr('未加入', 'Not yet')}</span></div>`).join('')}
+    ${k < t.members.length ? `<p class="muted small jl-tip">${tr('对方加入时填写同样的名字，就会对上名单里的这一位。', 'When they join with the same name, they take that place in the list.')}</p>` : ''}</div>`;
+}
 function shareForm(m) {
   const t = trip();
   return `${head(tr('邀请同行的人', 'Invite travel companions'))}
+    ${joinedView(t)}
     <p class="muted small" style="margin:0">${tr('将以下邀请发送给同行成员。对方点击链接并注册或登录后即可加入，账单自动同步。', 'Send this invite to your companions. Once they open the link and sign up or sign in, they join and expenses sync automatically.')}</p>
     ${t.cloud?.num ? `<div class="num-line"><span class="muted small">${tr('账本编号', 'Trip code')}</span><b class="num">${h(t.cloud.num)}</b><button class="btn sm" data-act="copy-num">${tr('复制编号', 'Copy code')}</button></div>
     <p class="muted small" style="margin:-6px 0 0">${tr('也可将编号告知对方，在「输入编号加入」中提交申请，经你同意后加入。', 'Or share the code: they request to join under "Join with code" and join once you approve.')}</p>` : ''}
