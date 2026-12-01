@@ -221,8 +221,35 @@ async function pull() {
     t.updated = Math.max(t.updated ?? 0, Date.parse(r.updated_at));
     changed = true;
   }
+  // 名单和真正能进账本的人对齐：退出了、被移除或注销了账号的人，不再算「已加入」
+  let mem = null;
+  try { mem = await api('GET', '/rest/v1/trip_members?select=trip_id,user_id'); } catch (e) {}
+  if (mem) {
+    const by = new Map();
+    for (const r of mem) { if (!by.has(r.trip_id)) by.set(r.trip_id, new Set()); by.get(r.trip_id).add(r.user_id); }
+    for (const t of S.trips) {
+      if (!t.cloud || C.dirty[`t|${t.id}`] || !by.has(t.id)) continue;
+      const alive = new Set([...by.get(t.id), t.cloud.owner, C.session.user]);
+      if (dropGone(t, alive)) { C.dirty[`t|${t.id}`] = ++C.v; changed = true; schedule(1500); }
+    }
+  }
   C.since = max; persist(); save();
   return changed;
+}
+/** 名单里有账号、但已经进不了这个账本的人：没有相关账单就从名单去掉；有账单就留下名字，只是不再算已加入。 */
+function dropGone(t, alive) {
+  let ch = false;
+  for (const m of [...t.members]) {
+    if (!m.uid || alive.has(m.uid)) continue;
+    if (used(t, m.id)) delete m.uid; else t.members = t.members.filter((x) => x !== m);
+    ch = true;
+  }
+  return ch;
+}
+/** 创建人把已加入的人从名单里移除：同时收回他进入账本的权限。 */
+async function kick(t, list) {
+  if (!t.cloud || t.cloud.owner !== C.session?.user) return;
+  for (const p of list) await api('DELETE', `/rest/v1/trip_members?trip_id=eq.${enc(t.id)}&user_id=eq.${enc(p.uid)}`, null, { prefer: 'return=minimal' }).catch(() => {});
 }
 
 function setState(s, msg = '') {
@@ -275,7 +302,13 @@ const peek = (code) => api('POST', '/rest/v1/rpc/peek_trip', { c: code }, { auth
 async function removeRemote(t) {
   if (!t.cloud || !C.session) return;
   if (t.cloud.owner === C.session.user) await api('PATCH', `/rest/v1/trips?id=eq.${enc(t.id)}`, { deleted: true }, { prefer: 'return=minimal' });
-  else await api('DELETE', `/rest/v1/trip_members?trip_id=eq.${enc(t.id)}&user_id=eq.${enc(C.session.user)}`, null, { prefer: 'return=minimal' });
+  else {
+    // 退出前先把自己从名单里去掉（有账单的话留下名字），别人那边就不会一直显示「已加入」
+    const me = C.session.user;
+    if (dropGone(t, new Set(t.members.filter((m) => m.uid && m.uid !== me).map((m) => m.uid))))
+      await api('PATCH', `/rest/v1/trips?id=eq.${enc(t.id)}`, { data: meta(t) }, { prefer: 'return=minimal' }).catch(() => {});
+    await api('DELETE', `/rest/v1/trip_members?trip_id=eq.${enc(t.id)}&user_id=eq.${enc(me)}`, null, { prefer: 'return=minimal' });
+  }
 }
 
 setInterval(() => { if (C.session && document.visibilityState === 'visible') sync(); }, 15000);

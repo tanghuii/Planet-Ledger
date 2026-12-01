@@ -77,6 +77,8 @@
 .planet-pick button.on { border-color: var(--primary); }
 .mrow { display: flex; gap: 8px; align-items: center; }
 .mrow input { flex: 1; }
+.mrow .mtag { margin: 0; flex: none; }
+.badge.ok { background: color-mix(in srgb, var(--income) 16%, transparent); color: var(--income); }
 .share-link { font-size: 12px; font-family: ui-monospace, monospace; }
 .toast { position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 8px 16px; border-radius: 999px; font-size: 13px; z-index: 30; animation: up .25s ease; }
 @keyframes up { from { opacity: 0; transform: translate(-50%, 8px); } }

@@ -117,6 +117,9 @@ function avatar(t, id, cls = '') {
   return planetAv(memberPlanet(t.members[i], i), mname(t, id), cls);
 }
 const isMe = (m) => !!m?.uid && m.uid === C.session?.user;
+const isOwner = (t) => !t?.cloud || t.cloud.owner === C.session?.user;
+/** 谁能从名单里移除：自己不行（用「退出账本」）；已加入的人只有创建人能移除；没加入的谁都能移除。有账单的点了会提示先改账单。 */
+const canDrop = (t, p) => !isMe(p) && (!p.uid || !t || isOwner(t));
 const meTag = (m) => (isMe(m) ? ` <span class="badge gray">${tr('我', 'You')}</span>` : '');
 function dayLabel(iso) {
   const [y, m, d] = iso.split('-').map(Number);
@@ -573,7 +576,9 @@ function tripForm(m) {
     <div><span class="lbl">${tr('多币种结算方式', 'Settling multiple currencies')}</span><div class="seg"><button class="${m.settle !== 'each' ? 'on' : ''}" data-act="tsettle" data-v="base">${tr('按主币种折算', 'Convert to main')}</button><button class="${m.settle === 'each' ? 'on' : ''}" data-act="tsettle" data-v="each">${tr('分币种结算', 'By currency')}</button></div></div>
     <div><span class="lbl">${tr('成员', 'Members')}</span><div class="stack" style="gap:8px">
       ${m.members.map((p, i) => `<div class="mrow">${planetAv(memberPlanet(p, i), p.name)}<input data-f="mname" data-i="${i}" value="${h(p.name)}" maxlength="12">
-        ${t && used(t, p.id) ? `<span class="x" title="${tr('已有相关账单，不可删除', 'Has expenses, cannot be removed')}" style="display:grid;place-items:center;opacity:.35">✕</span>` : `<button class="x" data-act="mdel" data-v="${i}" aria-label="${tr('移除', 'Remove')}">✕</button>`}</div>`).join('')}
+        ${p.uid ? `<span class="badge ${isMe(p) ? 'gray' : 'ok'} mtag">${isMe(p) ? tr('我', 'You') : tr('已加入', 'Joined')}</span>` : ''}
+        ${canDrop(t, p) ? `<button class="x" data-act="mdel" data-v="${i}" aria-label="${tr('移除', 'Remove')}">✕</button>` : '<span class="x" style="visibility:hidden"></span>'}</div>`).join('')}
+      ${t?.cloud && isOwner(t) ? `<p class="muted small" style="margin:0">${tr('你是创建人：可以修改任何人的名字，也可以移除已加入的人（移除后对方就看不到这个账本了）。', 'You own this trip: you can rename anyone and remove people who joined (they lose access to the trip).')}</p>` : ''}
       <div class="mrow"><input data-f="newm" placeholder="${tr('成员名称，回车添加', 'Member name, Enter to add')}" value="${h(m.newm)}" maxlength="12"><button class="btn" data-act="madd">${tr('添加', 'Add')}</button></div></div></div>
     <div class="err" id="err"></div>
     <div class="acts">${m.id ? `<button class="btn danger" data-act="del-trip">${tr('删除账本', 'Delete trip')}</button>` : ''}<button class="btn" data-act="close">${tr('取消', 'Cancel')}</button><button class="btn primary" data-act="save-trip">${m.id ? tr('保存', 'Save') : tr('创建', 'Create')}</button></div>`;
@@ -817,14 +822,22 @@ app.addEventListener('click', async (e) => {
     case 'edit-trip': S.m = { type: 'trip', id: t.id, name: t.name, cur: t.cur, settle: t.settle ?? 'base', dest: [...(t.dest ?? [])], planet: t.planet, members: t.members.map((p) => ({ ...p })), newm: '' }; break;
     case 'planet': m.planet = v; break;
     case 'madd': if (!m.newm.trim()) return; m.members.push({ id: uid(), name: m.newm.trim() }); m.newm = ''; render(); app.querySelector('[data-f="newm"]')?.focus(); return;
-    case 'mdel': m.members.splice(+v, 1); break;
+    case 'mdel': {
+      const p = m.members[+v], n = m.id && t && p ? t.items.filter((x) => used({ items: [x] }, p.id)).length : 0;
+      if (n) return err(tr(`「${p.name}」有 ${n} 笔相关账单，先修改或删除这些账单，才能移除。`, `${p.name} is in ${nEn(n, 'expense')}. Edit or delete those first, then remove them.`));
+      m.members.splice(+v, 1); break;
+    }
     case 'save-trip': {
       const name = m.name.trim(), members = m.members.map((p) => ({ ...p, name: p.name.trim() })).filter((p) => p.name);
       if (m.newm.trim()) members.push({ id: uid(), name: m.newm.trim() });
       if (!name) return err(tr('请填写账本名称。', 'Please enter a trip name.'));
       if (!members.length) return err(tr('请至少添加一位成员。', 'Add at least one member.'));
       if (new Set(members.map((p) => p.name)).size < members.length) return err(tr('成员名称不可重复。', 'Member names must be unique.'));
-      if (m.id) Object.assign(t, { name, cur: m.cur, settle: m.settle, dest: m.dest ?? [], planet: m.planet, members });
+      if (m.id) {
+        const gone = t.members.filter((p) => p.uid && !isMe(p) && !members.some((x) => x.id === p.id));
+        Object.assign(t, { name, cur: m.cur, settle: m.settle, dest: m.dest ?? [], planet: m.planet, members });
+        if (gone.length) kick(t, gone);
+      }
       else { const n = { id: newId(), name, cur: m.cur, settle: m.settle, dest: m.dest ?? [], planet: m.planet, members, items: [], created: Date.now() }; S.trips.push(n); S.tid = n.id; }
       touch(trip()); S.m = null; break;
     }
