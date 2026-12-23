@@ -54,3 +54,11 @@
 .td-go { width: 100%; padding: 13px 16px; font-size: 15px; box-shadow: 0 8px 24px -10px color-mix(in srgb, var(--primary) 70%, transparent); }
 .td-go:disabled { box-shadow: none; }
 @media (min-width: 860px) { .td-foot { max-width: 520px; margin-left: auto; } }
+
+/* AI 识别：一条细长的玻璃入口 */
+.td-ai { display: flex; align-items: center; gap: 12px; width: 100%; margin: 0 0 10px; padding: 9px 14px; border-radius: 20px; font: inherit; color: var(--text); text-align: left; }
+.td-ai .tile { width: 28px; height: 28px; border-radius: 9px; background: var(--primary); color: #fff; }
+.td-ai .tile svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.td-ai .txt { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; } .td-ai small { font-size: 12px; color: var(--primary); } .td-ai .go { font-size: 20px; line-height: 1; color: var(--muted); }
+.td-ai:disabled { opacity: 1; cursor: default; }
+.td-why { padding: 2px 6px 2px 42px; font-size: 12px; color: var(--muted); }

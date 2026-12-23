@@ -10,7 +10,7 @@ const store = ls;
 const C = { session: null, nick: '', planet: '', nickLoaded: false, reqs: [], google: false, state: 'off', msg: '', last: 0, dirty: ls.get('trip.dirty', {}), v: 0, since: ls.get('trip.since', ''), running: null, again: false, t: 0 };
 const enc = encodeURIComponent;
 const persist = () => { ls.set('trip.dirty', C.dirty); ls.set('trip.since', C.since); };
-const meta = (t) => ({ name: t.name, cur: t.cur, planet: t.planet, members: t.members, ...(t.settle ? { settle: t.settle } : {}), ...(t.dest?.length ? { dest: t.dest } : {}), ...(t.linked ? { linked: t.linked } : {}) });
+const meta = (t) => ({ name: t.name, cur: t.cur, planet: t.planet, members: t.members, ...(t.settle ? { settle: t.settle } : {}), ...(t.dest?.length ? { dest: t.dest } : {}), ...(t.start != null ? { start: t.start, end: t.end ?? '' } : {}), ...(t.places ? { places: t.places } : {}), ...(t.linked ? { linked: t.linked } : {}) });
 const myName = () => C.nick || C.session?.email || '';
 const shortName = () => C.nick || (C.session?.email ?? '').split('@')[0];
 

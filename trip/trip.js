@@ -129,6 +129,33 @@ function dayLabel(iso) {
 }
 const md = (iso) => { const [y, m, d] = iso.split('-').map(Number); return tr(`${m}月${d}日`, new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })); };
 
+/** 旅行日期：12月16日–12月24日；不是今年的带上年份。只填了开始就写「12月16日起」。没填是空串。 */
+const dateSpan = (a, b) => {
+  const y = (iso) => (iso.slice(0, 4) === today().slice(0, 4) ? md(iso) : tr(`${+iso.slice(0, 4)}年${md(iso)}`, `${md(iso)}, ${iso.slice(0, 4)}`));
+  return !b || a === b ? y(a) : `${y(a)}–${a.slice(0, 4) === b.slice(0, 4) ? md(b) : y(b)}`;
+};
+const spanDays = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5) + 1;
+const tripDates = (t) => (!t.start ? '' : t.end ? `${dateSpan(t.start, t.end)} · ${tr(`${spanDays(t.start, t.end)} 天`, nEn(spanDays(t.start, t.end), 'day'))}` : tr(`${dateSpan(t.start)}起`, `From ${dateSpan(t.start)}`));
+/** 每天的旅行地点（本人自己填的），没填是空串。 */
+const placeOf = (t, iso) => t.places?.[iso] ?? '';
+const PLACE_DAYS = 120;
+/** 从开始到结束的每一天；日期没填全、填反了或太长（多半是年份还没输完）是空的。 */
+function tripDays(a, b) {
+  const n = a && b ? spanDays(a, b) : 0, from = Date.parse(a);
+  return n > 0 && n <= PLACE_DAYS ? Array.from({ length: n }, (_, i) => new Date(from + i * 864e5).toISOString().slice(0, 10)) : [];
+}
+/** 账本设置里逐日填地点的那几行。 */
+function placeRows(m) {
+  const ds = tripDays(m.start, m.end);
+  return ds.length ? `<span class="lbl">${tr('每日地点', 'Places by day')}<span class="muted small">${tr('（选填）', ' (optional)')}</span></span><div class="pl-list">${ds.map((d, i) => `<label class="pl-row"><span><b>${md(d)}</b><small class="muted">${tr(`第 ${i + 1} 天`, `Day ${i + 1}`)}</small></span><input data-f="place" data-i="${d}" value="${h(m.places?.[d] ?? '')}" maxlength="30" placeholder="${tr('输入地点', 'Enter a place')}"></label>`).join('')}</div>` : '';
+}
+/** 算日均用的天数：填了旅行日期按旅行天数（还在路上就算到今天），没填按有账单的天数。 */
+function statDays(t) {
+  const now = today();
+  if (t.start && t.end && now >= t.start) return spanDays(t.start, now < t.end ? now : t.end);
+  return new Set(exps(t).map((x) => x.date)).size;
+}
+
 function shares(x) {
   if (x.mode === 'amt') return x.split;
   const n = x.parts.length, each = Math.floor(x.cents / n), r = x.cents - each * n;
@@ -197,7 +224,7 @@ const used = (t, id) => t.items.some((x) => x.payer === id || x.to === id || x.p
 function homeView() {
   const list = [...S.trips].sort((a, b) => b.updated - a.updated).map((t) => {
     const ds = exps(t).map((x) => x.date).sort();
-    const range = ds.length ? ` · ${md(ds[0])}${ds[0] !== ds.at(-1) ? '–' + md(ds.at(-1)) : ''}` : '';
+    const range = t.start ? ` · ${dateSpan(t.start, t.end)}` : ds.length ? ` · ${md(ds[0])}${ds[0] !== ds.at(-1) ? '–' + md(ds.at(-1)) : ''}` : '';
     return `<div class="card click trip-item" data-act="open" data-id="${t.id}">
       ${planetSvg(t.planet, { px: 52 })}
       <div class="main"><div class="title">${(t.dest ?? []).slice(0, 3).map(destFlag).join('')}${(t.dest ?? []).length ? ' ' : ''}${h(t.name)}${pendingFor(t).length ? ` <span class="badge">${tr(`${pendingFor(t).length} 人申请加入`, nEn(pendingFor(t).length, 'join request'))}</span>` : ''}</div><div class="sub">${tr(`${t.members.length} 人 · ${exps(t).length} 笔`, `${nEn(t.members.length, 'person', 'people')} · ${nEn(exps(t).length, 'expense')}`)}${range}</div></div>
@@ -230,7 +257,7 @@ function tripView(t) {
       ${syncBtn()}
       <button class="round ico" data-act="edit-trip" aria-label="${tr('设置', 'Settings')}">${svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 14H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>')}</button></header>
     <div class="card cc tr-hero" style="--cc:${p.shade}">
-      <div class="between" style="align-items:flex-start"><div>${(t.dest ?? []).length ? `<div class="tr-dest">${t.dest.map((c) => `<span>${destFlag(c)} ${h(destName(c))}</span>`).join('')}</div>` : ''}<div class="muted small">${tr('总花费', 'Total spent')}${others.length ? tr(` · 含 ${others.join('、')}，已折算`, ` · incl. ${others.join(', ')}, converted`) : ''}</div><div class="big">${money(tot, t.cur)}</div></div>${planetSvg(p, { px: 64, cls: 'planet' })}</div>
+      <div class="between" style="align-items:flex-start"><div>${(t.dest ?? []).length ? `<div class="tr-dest">${t.dest.map((c) => `<span>${destFlag(c)} ${h(destName(c))}</span>`).join('')}</div>` : ''}<div class="muted small">${tr('总花费', 'Total spent')}${others.length ? tr(` · 含 ${others.join('、')}，已折算`, ` · incl. ${others.join(', ')}, converted`) : ''}</div><div class="big">${money(tot, t.cur)}</div>${t.start ? `<div class="muted small tr-dates">${tripDates(t)}</div>` : ''}</div>${planetSvg(p, { px: 64, cls: 'planet' })}</div>
       <div class="tr-hero-sub"><div><div class="muted small">${tr('人均', 'Per person')}</div><b class="num">${money(n ? Math.round(tot / n) : 0, t.cur)}</b></div>
         <div class="avs">${t.members.slice(0, 4).map((m) => avatar(t, m.id)).join('')}${t.members.length > 4 ? `<span class="av more">+${t.members.length - 4}</span>` : ''}</div>
         <div class="right"><div class="muted small">${tr('账单', 'Expenses')}</div><b class="num">${tr(`${exps(t).length} 笔`, exps(t).length)}</b></div></div></div>
@@ -248,7 +275,7 @@ function billsView(t) {
   if (!t.items.length) return `<div class="card empty">${planetSvg(t.planet, { px: 60, mood: 0 })}<p class="muted">${tr('暂无账单。点击右下角 ＋ 记一笔。', 'No expenses yet. Tap ＋ at the bottom right to add one.')}</p></div>`;
   const days = new Map();
   for (const x of [...t.items].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts)) (days.get(x.date) ?? days.set(x.date, []).get(x.date)).push(x);
-  return [...days].map(([d, xs]) => `<div class="card"><div class="dayhead"><span>${dayLabel(d)}</span><span class="num">${money(xs.filter((x) => x.kind !== 'pay').reduce((s, x) => s + inBase(t, x), 0), t.cur)}</span></div>
+  return [...days].map(([d, xs]) => `<div class="card"><div class="dayhead"><span>${dayLabel(d)}${placeOf(t, d) ? ` · <span class="dh-place">${h(placeOf(t, d))}</span>` : ''}</span><span class="num">${money(xs.filter((x) => x.kind !== 'pay').reduce((s, x) => s + inBase(t, x), 0), t.cur)}</span></div>
     ${xs.map((x) => billRow(t, x)).join('')}</div>`).join('');
 }
 function billRow(t, x) {
@@ -357,7 +384,7 @@ function statsView(t) {
   const chips = (c) => { const l = subs(c); return l.some(([sb]) => sb) ? `<div class="subs">${l.map(([sb, v]) => { const on = open?.c === c.k && open.s === (sb?.k ?? ''); return `<button class="st-sub ${on ? 'on' : ''}" data-act="stat-sub" data-c="${c.k}" data-v="${sb?.k ?? ''}" aria-pressed="${on}">${h(sb?.n ?? tr('未细分', 'General'))} <b class="num">${money(v, t.cur)}</b></button>`; }).join('')}</div>` : ''; };
   const list = (c) => (open?.c === c.k ? `<div class="st-list">${of(c).filter((x) => open.s == null || (subOf(x)?.k ?? '') === open.s).map((x) => statRow(t, x)).join('')}</div>` : '');
   const L = ledger(t), byMem = t.members.map((m) => [m, L[m.id].owe]).sort((a, b) => b[1] - a[1]), mx = Math.max(1, ...byMem.map(([, v]) => v));
-  const days = new Set(exps(t).map((x) => x.date)).size;
+  const days = statDays(t);
   return `<div class="card"><div class="hd"><span>${tr('按分类', 'By category')}</span><span class="small muted">${tr(`${days} 天 · 日均 ${money(Math.round(tot / days), t.cur)}`, `${nEn(days, 'day')} · ${money(Math.round(tot / days), t.cur)}/day`)}</span></div>
     ${byCat.map(([c, v]) => `<div class="row click st-cat" role="button" data-act="stat-cat" data-v="${c.k}" aria-expanded="${open?.c === c.k}"><div class="tile sm" style="background:${c.c}">${svg(c.i)}</div><div class="main"><div class="between"><span>${c.n}<small class="muted"> · ${tr(`${of(c).length} 笔`, of(c).length)}</small></span>
       <span><span class="small muted">${Math.round(v / tot * 100)}%</span> <span class="num">${money(v, t.cur)}</span><span class="st-go ${open?.c === c.k ? 'open' : ''}">›</span></span></div>
@@ -583,6 +610,9 @@ function tripForm(m) {
   return `${head(m.id ? tr('账本设置', 'Trip settings') : tr('新建账本', 'New trip'))}
     ${t?.cloud?.num ? `<div class="num-line"><span class="muted small">${tr('账本编号', 'Trip code')}</span><b class="num">${h(t.cloud.num)}</b></div>` : ''}
     <label class="f">${tr('旅行名称', 'Trip name')}<input data-f="name" placeholder="${tr('例如：2026 冰岛环岛', 'e.g. Iceland Ring Road 2026')}" value="${h(m.name)}" maxlength="30"></label>
+    <div><div class="between" style="margin-bottom:6px"><span class="lbl" style="margin:0">${tr('旅行日期', 'Trip dates')}<span class="muted small">${tr('（选填）', ' (optional)')}</span></span><button class="btn sm" data-act="dates-clear" style="${m.start || m.end ? '' : 'visibility:hidden'}">${tr('清除', 'Clear')}</button></div>
+      <div class="two trip-dates"><label class="f">${tr('开始', 'Start')}<input type="date" data-f="start" value="${h(m.start ?? '')}" placeholder="${tr('未设定', 'Not set')}"></label><label class="f">${tr('结束', 'End')}<input type="date" data-f="end" value="${h(m.end ?? '')}" placeholder="${tr('未设定', 'Not set')}"></label></div></div>
+    <div class="pl-box">${placeRows(m)}</div>
     <div><div class="between" style="margin-bottom:6px"><span class="lbl" style="margin:0">${tr('目的地', 'Destinations')}<span class="muted small">${tr('（可多选）', ' (pick any)')}</span></span>${(m.dest ?? []).length ? `<span class="dest-picked">${m.dest.map(destFlag).join('')}</span>` : ''}</div>
       <input class="dest-q" data-f="destQ" placeholder="${tr('搜索国家或地区', 'Search countries or regions')}" value="${h(m.destQ ?? '')}" autocomplete="off">
       <div class="dest-grid">${destTiles(m)}</div></div>
@@ -840,7 +870,8 @@ app.addEventListener('click', async (e) => {
     case 'stat-cat': S.stat = S.stat?.t === t.id && S.stat.c === v ? null : { t: t.id, c: v, s: null }; break;
     case 'stat-sub': { const o = S.stat, c = el.dataset.c, same = o?.t === t.id && o.c === c && o.s === (v ?? ''); S.stat = { t: t.id, c, s: same ? null : v ?? '' }; break; }
     case 'new-trip': newTrip(); break;
-    case 'edit-trip': S.m = { type: 'trip', id: t.id, name: t.name, cur: t.cur, settle: t.settle ?? 'base', dest: [...(t.dest ?? [])], planet: t.planet, members: t.members.map((p) => ({ ...p })), newm: '' }; break;
+    case 'edit-trip': S.m = { type: 'trip', id: t.id, name: t.name, cur: t.cur, settle: t.settle ?? 'base', dest: [...(t.dest ?? [])], start: t.start ?? '', end: t.end ?? '', places: { ...(t.places ?? {}) }, planet: t.planet, members: t.members.map((p) => ({ ...p })), newm: '' }; break;
+    case 'dates-clear': m.start = m.end = ''; break;
     case 'planet': m.planet = v; break;
     case 'madd': if (!m.newm.trim()) return; m.members.push({ id: uid(), name: m.newm.trim() }); m.newm = ''; render(); app.querySelector('[data-f="newm"]')?.focus(); return;
     case 'mdel': {
@@ -854,12 +885,18 @@ app.addEventListener('click', async (e) => {
       if (!name) return err(tr('请填写账本名称。', 'Please enter a trip name.'));
       if (!members.length) return err(tr('请至少添加一位成员。', 'Add at least one member.'));
       if (new Set(members.map((p) => p.name)).size < members.length) return err(tr('成员名称不可重复。', 'Member names must be unique.'));
+      if (m.end && !m.start) return err(tr('请填写开始日期。', 'Please enter a start date.'));
+      if (m.end && m.end < m.start) return err(tr('结束日期不可早于开始日期。', 'The end date cannot be before the start date.'));
+      // 清除过的也要写成空串：别的设备才知道是清掉了
+      const dates = m.start || (m.id && t.start != null) ? { start: m.start || '', end: m.end || '' } : {};
+      const places = Object.fromEntries(tripDays(m.start, m.end).map((d) => [d, (m.places?.[d] ?? '').trim()]).filter(([, v]) => v));
+      if (Object.keys(places).length || (m.id && t.places)) dates.places = places;
       if (m.id) {
         const gone = t.members.filter((p) => p.uid && !isMe(p) && !members.some((x) => x.id === p.id));
-        Object.assign(t, { name, cur: m.cur, settle: m.settle, dest: m.dest ?? [], planet: m.planet, members });
+        Object.assign(t, { name, cur: m.cur, settle: m.settle, dest: m.dest ?? [], planet: m.planet, members, ...dates });
         if (gone.length) kick(t, gone);
       }
-      else { const n = { id: newId(), name, cur: m.cur, settle: m.settle, dest: m.dest ?? [], planet: m.planet, members, items: [], created: Date.now() }; S.trips.push(n); S.tid = n.id; }
+      else { const n = { id: newId(), name, cur: m.cur, settle: m.settle, dest: m.dest ?? [], ...dates, planet: m.planet, members, items: [], created: Date.now() }; S.trips.push(n); S.tid = n.id; }
       touch(trip()); S.m = null;
       if (S.push?.txs) pickPush(trip(), S.push);
       else if (S.push) startPush(trip(), S.push.tx, S.push.data);
@@ -1045,7 +1082,9 @@ app.addEventListener('input', (e) => {
   else if (f === 'mname') m.members[+e.target.dataset.i].name = e.target.value;
   else if (f === 'cur' && m.type === 'trip') { m.cur = e.target.value; m.curTouched = true; }
   else if (f === 'destQ' && m.type === 'trip') { m.destQ = e.target.value; const g = app.querySelector('.dest-grid'); if (g) g.innerHTML = destTiles(m); }
+  else if (f === 'place') m.places = { ...(m.places ?? {}), [e.target.dataset.i]: e.target.value };
   else m[f] = e.target.value;
+  if (m.type === 'trip' && (f === 'start' || f === 'end')) { const box = app.querySelector('.pl-box'); if (box) box.innerHTML = placeRows(m); const c = app.querySelector('[data-act="dates-clear"]'); if (c) c.style.visibility = m.start || m.end ? '' : 'hidden'; }
   if (m.type === 'exp' && (f === 'amount' || f === 'amt')) document.getElementById('hint').innerHTML = hint(m);
   if (m.type === 'exp' && f === 'rate') m.rateManual = true;
   if (m.type === 'exp' && f === 'date' && !m.rateManual) fetchRate(m);
