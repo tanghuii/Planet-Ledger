@@ -336,7 +336,7 @@ function settleView(t) {
   const head1 = multi ? `<div class="card mode-card"><div class="between"><span class="small muted">${each ? tr('分币种结算：各币种分别结清', 'By currency: each currency is settled separately') : tr(`按主币种 ${t.cur} 结算：外币按当日汇率折算`, `In ${t.cur}: other currencies converted at the day's rate`)}</span>
     <button class="btn sm" data-act="settle-mode">${each ? tr('改为按主币种', 'Use main currency') : tr('改为分币种', 'Settle by currency')}</button></div></div>` : '';
   const acts = n ? `<div class="home-acts"><button class="btn" data-act="settle-copy">${tr('复制结算单', 'Copy summary')}</button><button class="btn primary" data-act="settle-all">${tr(`一键结清（${n} 笔）`, `Settle all (${n})`)}</button></div>` : '';
-  const dup = C.session && exps(t).length ? `<button class="card click dup-bar" data-act="dup"><span class="tile sm" style="background:var(--primary)">${svg('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>')}</span><span class="txt">${tr('检查重复账单', 'Check for duplicates')}</span>${dupWatch(t) ? `<small>${tr(`${dupWatch(t)} 笔可能重复`, `${dupWatch(t)} possible`)}</small>` : ''}<span class="go">›</span></button>` : '';
+  const dup = C.session && exps(t).length ? `<button class="card click dup-bar" data-act="dup"><span class="tile sm" style="background:var(--primary)">${svg('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>')}</span><span class="txt">${tr('关联账单', 'Link entries')}</span>${dupWatch(t) ? `<small>${tr(`${dupWatch(t)} 笔可关联`, `${dupWatch(t)} to link`)}</small>` : ''}<span class="go">›</span></button>` : '';
   return head1 + parts.map((p) => p.html).join('') + acts + dup;
 }
 

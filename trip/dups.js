@@ -84,7 +84,7 @@ function dupWatch(t) {
 }
 function dupBanner(t) {
   const n = dupWatch(t);
-  return n ? `<button class="dup-tip" data-act="dup">${tr(`${n} 笔可能重复`, `${n} possible ${n === 1 ? 'duplicate' : 'duplicates'}`)} ›</button>` : '';
+  return n ? `<button class="dup-tip" data-act="dup">${tr(`${n} 笔可关联`, `${n} to link`)} ›</button>` : '';
 }
 
 // ---- AI 检查（小程序没有）
@@ -158,7 +158,7 @@ function dupForm(m) {
     const x = t.items.find((y) => y.id === d.iid), q = m.look.items.find((y) => y.x.id === d.iid), r = d.tx;
     if (!x || !q) return '';
     const acc = m.look.data.accounts.find((a) => a.id === r.accountId)?.name;
-    const tag = d.role === 'share' ? tr('本人分摊', 'Your share') : d.role === 'pay' ? tr('还款 · 合并后删除行星记账中的这笔', 'Repayment · merging deletes the Planet Ledger entry') : '';
+    const tag = d.role === 'share' ? tr('本人分摊', 'Your share') : d.role === 'pay' ? tr('还款 · 关联后删除行星记账中的这笔', 'Repayment · linking deletes the Planet Ledger entry') : '';
     return `<div class="dup ${d.on ? 'on' : ''}"><button class="dup-in" data-act="dup-on" data-v="${i}" aria-pressed="${d.on}"><span class="ck ${d.on ? 'on' : ''}"></span><span class="dup-tx">
       <span class="between"><span class="push-note">${tr('旅行', 'Trip')} · ${h(dupName(x))}</span><b class="num">${money(q.want, q.cur)}</b></span>
       <span class="between"><span class="push-note">${tr('记账', 'Ledger')} · ${h(noteFor(r.note) || [...m.look.data.cats, ...m.look.data.incomes].find((c) => c.id === r.categoryId)?.name || '')}</span><b class="num">${r.currency && r.origCents > 0 ? money(r.origCents, r.currency) : money(r.amountCents, home)}</b></span>
@@ -166,10 +166,10 @@ function dupForm(m) {
       <button class="dup-no" data-act="dup-no" data-v="${i}">${tr('不是同一笔', 'Not the same')}</button></div>`;
   }).join('');
   const ai = dupHasAi() && m.look ? `<button class="btn" data-act="dup-ai" ${m.busy ? 'disabled' : ''}>${m.busy === 'ai' ? tr('AI 正在检查…', 'AI is checking…') : tr('AI 检查', 'Check with AI')}</button>` : '';
-  return `${head(tr('检查重复账单', 'Check for duplicates'))}${t.members.some(isMe) ? '' : who}
-    ${m.list ? (rows ? `<div class="dup-list">${rows}</div>` : `<p class="muted">${tr('未发现重复账单。', 'No duplicates found.')}</p>`) : m.error ? '' : `<p class="muted">${m.mid ? tr('正在核对行星记账…', 'Checking Planet Ledger…') : tr('请先选择本人。', 'Choose yourself first.')}</p>`}
+  return `${head(tr('关联账单', 'Link entries'))}${t.members.some(isMe) ? '' : who}
+    ${m.list ? (rows ? `<div class="dup-list">${rows}</div>` : `<p class="muted">${tr('暂无可关联的账单。', 'Nothing to link.')}</p>`) : m.error ? '' : `<p class="muted">${m.mid ? tr('正在核对行星记账…', 'Checking Planet Ledger…') : tr('请先选择本人。', 'Choose yourself first.')}</p>`}
     ${m.error ? `<p class="out small" style="margin:0">${h(m.error)}</p>` : ''}
-    <div class="acts">${ai}<button class="btn primary" data-act="dup-go" ${n && !m.busy ? '' : 'disabled'}>${m.busy === 'go' ? tr('正在合并…', 'Merging…') : tr(`合并 ${n} 笔`, `Merge ${n}`)}</button></div>`;
+    <div class="acts">${ai}<button class="btn primary" data-act="dup-go" ${n && !m.busy ? '' : 'disabled'}>${m.busy === 'go' ? tr('正在关联…', 'Linking…') : tr(`关联 ${n} 笔`, `Link ${n}`)}</button></div>`;
 }
 
 /** 本人说不是同一笔：记在旅行账单上（本人那一格里），以后不再提示。 */
@@ -212,12 +212,12 @@ async function lastTo(t, mid, data) {
 async function runMerge(t) {
   const m = S.m, list = m.list.filter((d) => d.on), pays = list.filter((d) => d.role === 'pay').length;
   if (!list.length) return;
-  if (pays && !(await ask({ title: tr('合并重复账单', 'Merge duplicates'), text: tr(`将删除行星记账中的 ${pays} 笔结算款，其金额已由退还与分摊记录。`, `This deletes ${nEn(pays, 'settlement entry', 'settlement entries')} from Planet Ledger; the amounts are already recorded as paybacks and shares.`), ok: tr('合并', 'Merge'), danger: true }))) return;
+  if (pays && !(await ask({ title: tr('关联账单', 'Link entries'), text: tr(`将删除行星记账中的 ${pays} 笔结算款，其金额已由退还与分摊记录。`, `This deletes ${nEn(pays, 'settlement entry', 'settlement entries')} from Planet Ledger; the amounts are already recorded as paybacks and shares.`), ok: tr('关联并删除', 'Link and delete'), danger: true }))) return;
   if (S.m !== m) return;
   m.busy = 'go'; m.error = ''; render();
   try {
     await mergeDups(t, m.mid, list, m.look.data);
-    toast(tr(`已合并 ${list.length} 笔`, `Merged ${list.length}`));
+    toast(tr(`已关联 ${list.length} 笔`, `Linked ${list.length}`));
     if (C.dups) delete C.dups[t.id];
     if (S.m === m) { m.busy = ''; await dupLoad(t, m); if (S.m === m && !m.error && !m.list.length) { S.m = null; render(); } }
   } catch (e) { if (S.m === m) { m.busy = ''; m.error = e.message; render(); } else toast(e.message); }

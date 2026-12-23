@@ -363,7 +363,7 @@ function pushForm(m) {
   if (to) return `${head(tr('记入旅行账本', 'Add to a trip'))}${sum}
     <div class="push-list">${row(to, 'push-back')}</div>
     <div><span class="lbl">${tr('分摊成员', 'Split among')}</span><div class="chips">${to.members.map((p) => `<button class="chip ${m.parts.includes(p.id) ? 'on' : ''}" data-act="part" data-v="${p.id}">${avatar(to, p.id)}${h(p.name)}</button>`).join('')}</div></div>
-    ${m.same.length ? `<div><span class="lbl">${tr('账本中已有，直接合并', 'Already in this trip, will be merged')}</span><div class="chips">${m.same.map((d, i) => { const x = to.items.find((y) => y.id === d.iid); return x ? `<button class="chip ${d.on ? 'on' : ''}" data-act="push-same" data-v="${i}" aria-pressed="${d.on}">${d.on ? '✓ ' : ''}${h(x.title || labelOf(x))} ${money(x.cents, curOf(to, x))}</button>` : ''; }).join('')}</div></div>` : ''}
+    ${m.same.length ? `<div><span class="lbl">${tr('账本中已有，直接关联', 'Already in this trip, will be linked')}</span><div class="chips">${m.same.map((d, i) => { const x = to.items.find((y) => y.id === d.iid); return x ? `<button class="chip ${d.on ? 'on' : ''}" data-act="push-same" data-v="${i}" aria-pressed="${d.on}">${d.on ? '✓ ' : ''}${h(x.title || labelOf(x))} ${money(x.cents, curOf(to, x))}</button>` : ''; }).join('')}</div></div>` : ''}
     <div class="err" id="err"></div>
     <div class="acts"><button class="btn" data-act="push-back">${tr('上一步', 'Back')}</button><button class="btn primary" data-act="push-many" ${m.busy ? 'disabled' : ''}>${m.busy ? tr('正在记入…', 'Adding…') : tr(`记入 ${many.length} 笔`, `Add ${many.length}`)}</button></div>`;
   if (many) return `${head(tr('记入旅行账本', 'Add to a trip'))}${sum}
@@ -386,12 +386,12 @@ function pushSame(t, txs, home) {
 async function pushOne(t, tx, data) {
   const m = S.m, d = pushSame(t, [tx], data.home)[0], x = d && t.items.find((y) => y.id === d.iid);
   if (!x) { startPush(t, tx, data); return render(); }
-  const same = await ask({ title: tr('可能是同一笔', 'Possibly the same'), text: tr(`「${t.name}」中已有「${x.title || labelOf(x)}」${md(x.date)} ${money(x.cents, curOf(t, x))}，是否合并？`, `"${t.name}" already has "${x.title || labelOf(x)}", ${md(x.date)}, ${money(x.cents, curOf(t, x))}. Merge them?`), ok: tr('合并', 'Merge'), cancel: tr('单独记入', 'Add separately') });
+  const same = await ask({ title: tr('可能是同一笔', 'Possibly the same'), text: tr(`「${t.name}」中已有「${x.title || labelOf(x)}」${md(x.date)} ${money(x.cents, curOf(t, x))}，是否关联？`, `"${t.name}" already has "${x.title || labelOf(x)}", ${md(x.date)}, ${money(x.cents, curOf(t, x))}. Link them?`), ok: tr('关联', 'Link'), cancel: tr('单独记入', 'Add separately') });
   if (S.m !== m) return;
   if (!same) { startPush(t, tx, data); return render(); }
   try {
     await mergeDups(t, t.members.find(isMe).id, [d], data);
-    S.tid = t.id; S.tab = 'bills'; S.m = null; render(); toast(tr('已合并 1 笔', 'Merged 1'));
+    S.tid = t.id; S.tab = 'bills'; S.m = null; render(); toast(tr('已关联 1 笔', 'Linked 1'));
   } catch (e) { toast(e.message); }
 }
 /** 几笔一起记：选好账本后再选分摊成员。 */
@@ -430,7 +430,7 @@ async function pushMany(m) {
     for (const x of add) touch(to, x.id);
     if (S.m === m) S.m = null;
     render();
-    toast(tr(`已记入 ${add.length} 笔${same.length ? `，合并 ${same.length} 笔` : ''}`, `Added ${add.length}${same.length ? `, merged ${same.length}` : ''}`));
+    toast(tr(`已记入 ${add.length} 笔${same.length ? `，关联 ${same.length} 笔` : ''}`, `Added ${add.length}${same.length ? `, linked ${same.length}` : ''}`));
     tagTxs(add.map((x) => x.own[me].tx), to).catch(() => {});
   } catch (e) { m.busy = false; if (S.m === m) { render(); err(e.message); } }
 }
