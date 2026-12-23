@@ -5,6 +5,8 @@ const ls = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } },
   set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
+/** ai-core.js 用的读本地存储（AI 密钥和行星记账共用）。 */
+const store = ls;
 const C = { session: null, nick: '', planet: '', nickLoaded: false, reqs: [], google: false, state: 'off', msg: '', last: 0, dirty: ls.get('trip.dirty', {}), v: 0, since: ls.get('trip.since', ''), running: null, again: false, t: 0 };
 const enc = encodeURIComponent;
 const persist = () => { ls.set('trip.dirty', C.dirty); ls.set('trip.since', C.since); };

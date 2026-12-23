@@ -928,7 +928,7 @@ function edPaintRows() {
   for (const r of document.querySelectorAll('#app .row.click.ed-tx')) r.classList.toggle('sel-on', !!state.sel?.has(Number(r.dataset.v)));
 }
 function edSelect(set) {
-  state.sel = set; ed.bulk = { project: null, fund: null, categoryId: null, reimburse: null, accountId: null }; ed.bulkPick = null;
+  state.sel = set; ed.bulk = { project: null, fund: null, categoryId: null, reimburse: null, accountId: null, tags: { add: [], del: [] }, date: null, ledgerId: null, note: null, excluded: null }; ed.bulkPick = null;
   edPaintLayer(); edPaintRows();
 }
 function edExitSelect() { state.sel = null; ed.bulk = null; ed.bulkPick = null; ed.merge = null; ed.busy = ''; edPaintLayer(); edPaintRows(); }
@@ -952,26 +952,45 @@ function edBulkPlan() {
     if (b.reimburse != null && t.kind === KIND.EXPENSE) n.reimburse = b.reimburse;
     // 账户：支出、收入改记账账户；转账改转出账户（不能和转入的同一个）
     if (b.accountId != null && (t.kind !== KIND.TRANSFER || t.toAccountId !== b.accountId)) n.accountId = b.accountId;
-    if (['project', 'fund', 'categoryId', 'reimburse', 'accountId'].some((k) => String(n[k] ?? '') !== String(t[k] ?? ''))) out.push({ old: t, now: n });
+    // 标签：先去掉要移除的，再加上要添加的
+    if (b.tags.add.length || b.tags.del.length) n.tags = [...new Set([...edTags(t).filter((x) => !b.tags.del.includes(x)), ...b.tags.add])].join(' ');
+    if (b.date != null) n.date = b.date;
+    if (b.ledgerId != null) n.ledgerId = b.ledgerId;
+    if (b.note != null) n.note = b.note.add ? [String(t.note ?? '').trim(), b.note.text].filter(Boolean).join(' ') : b.note.text;
+    if (b.excluded != null && t.kind !== KIND.TRANSFER) n.excluded = !!b.excluded;
+    if (!!n.excluded !== !!t.excluded || ['project', 'fund', 'categoryId', 'reimburse', 'accountId', 'tags', 'date', 'ledgerId', 'note'].some((k) => String(n[k] ?? '') !== String(t[k] ?? ''))) out.push({ old: t, now: n });
   }
   return out;
 }
 
+function edBulkAddTags(text) {
+  const names = text.split(/[\s#,，]+/).filter(Boolean), g = ed.bulk.tags;
+  g.add = [...new Set([...g.add, ...names])]; g.del = g.del.filter((x) => !names.includes(x));
+}
 function edSelBar() {
   const n = state.sel.size, b = ed.bulk, vis = edVisibleIds();
   const all = vis.length > 0 && vis.every((id) => state.sel.has(id));
   const lab = (name, val) => (val == null ? name : `${name} · ${val === '' ? tr('清空', 'Cleared') : h(val)}`);
   const cat = b.categoryId != null ? state.data.category.get(b.categoryId) : null;
   const plan = edBulkPlan().length;
+  const tagLab = [...b.tags.add.map((x) => '+' + x), ...b.tags.del.map((x) => '−' + x)].join(' ');
+  const chip = (k, icon, name, val) => [k, val != null, `<button class="chip ${val != null ? 'on' : ''}" data-ed="pick" data-v="${k}">${edSvg(icon)}<span>${lab(name, val)}</span></button>`];
+  // 常用的五项一直显示，其余的点「更多」展开；已经选了要改的总是显示
+  const chips = [
+    chip('tags', 'tag', tr('标签', 'Tags'), tagLab || null),
+    chip('categoryId', 'layers', tr('分类', 'Category'), cat ? edCatName(cat) : null),
+    chip('accountId', 'wallet', tr('账户', 'Account'), b.accountId != null ? state.data.account.get(b.accountId)?.name ?? '' : null),
+    chip('project', 'target', tr('项目', 'Project'), b.project),
+    chip('date', 'calendar', tr('日期', 'Date'), b.date != null ? dayISO(b.date) : null),
+    chip('reimburse', 'receipt', tr('报销', 'Reimburse'), b.reimburse != null ? edReimburse()[b.reimburse] : null),
+    chip('fund', 'coins', tr('资金来源', 'Funding'), b.fund),
+    chip('note', 'pencil', tr('备注', 'Note'), b.note ? (b.note.add ? '+' : '') + b.note.text : null),
+    ...(state.data.ledger.size > 1 ? [chip('ledgerId', 'book', tr('账本', 'Book'), b.ledgerId != null ? state.data.ledger.get(b.ledgerId)?.name ?? '' : null)] : []),
+    chip('excluded', 'chart', tr('收支统计', 'In totals'), b.excluded != null ? (b.excluded ? tr('不计入', 'Not counted') : tr('计入', 'Counted')) : null),
+  ];
   return `<div class="ed-selbar">
     <div class="ed-selhead"><button class="ed-x" data-ed="exit" aria-label="${tr('退出多选', 'Exit selection')}">✕</button><b>${tr(`已选 ${n} 笔`, `${n} selected`)}</b><button class="btn link" data-ed="all">${all ? tr('全不选', 'Select none') : tr('全选', 'Select all')}</button></div>
-    <div class="ed-chips">
-      <button class="chip ${b.project != null ? 'on' : ''}" data-ed="pick" data-v="project">${edSvg('target')}${lab(tr('项目', 'Project'), b.project)}</button>
-      <button class="chip ${b.fund != null ? 'on' : ''}" data-ed="pick" data-v="fund">${edSvg('coins')}${lab(tr('资金来源', 'Funding'), b.fund)}</button>
-      <button class="chip ${cat ? 'on' : ''}" data-ed="pick" data-v="categoryId">${edSvg('layers')}${cat ? tr('分类 · ', 'Category · ') + h(edCatName(cat)) : tr('分类', 'Category')}</button>
-      <button class="chip ${b.accountId != null ? 'on' : ''}" data-ed="pick" data-v="accountId">${edSvg('wallet')}${b.accountId != null ? tr('账户 · ', 'Account · ') + h(state.data.account.get(b.accountId)?.name ?? '') : tr('账户', 'Account')}</button>
-      <button class="chip ${b.reimburse != null ? 'on' : ''}" data-ed="pick" data-v="reimburse">${edSvg('receipt')}${b.reimburse != null ? tr('报销 · ', 'Reimburse · ') + edReimburse()[b.reimburse] : tr('报销', 'Reimburse')}</button>
-    </div>
+    <div class="ed-chips">${chips.filter(([k, on], i) => on || i < 5 || ed.bulkMore).map((c) => c[2]).join('')}<button class="chip" data-ed="bmore" aria-expanded="${!!ed.bulkMore}">${ed.bulkMore ? tr('收起', 'Less') : tr('更多', 'More')} ${ed.bulkMore ? '▴' : '▾'}</button></div>
     <div class="ed-selbtns three"><button class="btn danger" data-ed="del" ${n && !ed.busy ? '' : 'disabled'}>${tr('删除', 'Delete')}</button>
       <button class="btn" data-ed="merge" ${n >= 2 && !ed.busy ? '' : 'disabled'}>${tr('合并', 'Merge')}</button>
       <button class="btn primary" data-ed="apply" ${plan && !ed.busy ? '' : 'disabled'}>${ed.busy || (plan ? tr(`应用 ${plan} 笔`, `Apply to ${plan}`) : tr('应用多笔', 'Apply'))}</button></div>
@@ -981,7 +1000,30 @@ function edSelBar() {
 function edBulkPop() {
   const p = ed.bulkPick, b = ed.bulk;
   const opt = (v, label, on, lead = '') => `<button class="ed-opt ${on ? 'on' : ''}" data-ed="bset" data-k="${p}" ${v == null ? 'data-none="1"' : `data-v="${h(v)}"`}>${lead}<span>${label}</span>${on ? edSvg('check') : ''}</button>`;
-  let title = '', body = opt(null, tr('（不修改）', '(Keep)'), b[p] == null);
+  let title = '', body = p === 'tags' ? '' : opt(null, tr('（不修改）', '(Keep)'), b[p] == null);
+  const done = `<div class="ed-eqbtns"><button class="btn primary" data-ed="bdone">${tr('完成', 'Done')}</button></div>`;
+  if (p === 'tags') {
+    title = tr('标签', 'Tags');
+    const has = [...new Set([...state.sel].flatMap((id) => { const t = state.data.tx.get(id); return t ? edTags(t) : []; }))];
+    const tagChips = (list, k) => `<div class="ed-chips">${list.map((x) => { const logo = edTagLogo(x, 24); return `<button class="chip ed-tagpick ${logo ? 'ed-tagchip' : ''} ${b.tags[k].includes(x) ? 'on' : ''}" data-ed="btag" data-k="${k}" data-v="${h(x)}">${logo}<span>${logo ? '' : '#'}${h(x)}</span></button>`; }).join('')}</div>`;
+    body = `<div class="muted small ed-grp">${tr('添加', 'Add')}</div>${tagChips([...new Set([...b.tags.add, ...edKnownTags()])], 'add')}
+      <div class="ed-new"><input id="ed-bnew" placeholder="${tr('新标签', 'New tag')}" enterkeyhint="done" autocomplete="off"><button class="btn" data-ed="bnew" data-v="tags">${tr('添加', 'Add')}</button></div>
+      ${has.length ? `<div class="muted small ed-grp">${tr('移除', 'Remove')}</div>${tagChips(has, 'del')}` : ''}${done}`;
+  } else if (p === 'date') {
+    title = tr('日期', 'Date');
+    body += `<div class="ed-new"><input type="date" id="ed-bdate" value="${dayISO(b.date ?? today())}" aria-label="${title}"><button class="btn primary" data-ed="bdate">${tr('确定', 'OK')}</button></div>`;
+  } else if (p === 'note') {
+    title = tr('备注', 'Note');
+    body += opt('', tr('（清空）', '(Clear)'), b.note?.text === '')
+      + `<div class="ed-new"><input id="ed-bnew" value="${h(b.note?.text ?? '')}" placeholder="${tr('备注', 'Note')}" enterkeyhint="done" autocomplete="off"></div>
+      <div class="ed-selbtns"><button class="btn" data-ed="bnote" data-v="add">${tr('追加', 'Append')}</button><button class="btn primary" data-ed="bnew" data-v="note">${tr('替换', 'Replace')}</button></div>`;
+  } else if (p === 'ledgerId') {
+    title = tr('账本', 'Book');
+    body += [...state.data.ledger.values()].sort((x, y) => x.id - y.id).map((l) => opt(l.id, h(l.name), b.ledgerId === l.id)).join('');
+  } else if (p === 'excluded') {
+    title = tr('收支统计', 'In totals');
+    body += opt(0, tr('计入收支', 'Counted'), b.excluded === 0) + opt(1, tr('不计入收支', 'Not counted'), b.excluded === 1);
+  }
   if (p === 'project' || p === 'fund') {
     title = p === 'project' ? tr('报销项目', 'Project') : tr('资金来源', 'Funding');
     body += opt('', tr('（清空）', '(Clear)'), b[p] === '') + (p === 'project' ? projectNames() : fundNames()).map((n) => opt(n, h(n), b[p] === n)).join('')
@@ -1138,10 +1180,24 @@ async function edLayerClick(ev) {
       edPaintRows(); break;
     }
     case 'pick': ed.bulkPick = v; break;
+    case 'bmore': ed.bulkMore = !ed.bulkMore; break;
     case 'pop-close': if (ev.target !== el) return; ed.bulkPick = null; break;
     case 'pop-x': ed.bulkPick = null; break;
-    case 'bset': { const k = el.dataset.k; ed.bulk[k] = el.dataset.none ? null : k === 'categoryId' || k === 'reimburse' || k === 'accountId' ? Number(v) : v; ed.bulkPick = null; break; }
-    case 'bnew': { const name = ed.layer.querySelector('#ed-bnew')?.value.trim(); if (!name) return; ed.bulk[v] = name; ed.bulkPick = null; break; }
+    // 标签选好了：输入框里还没点「添加」的也算上
+    case 'bdone': edBulkAddTags(ed.layer.querySelector('#ed-bnew')?.value ?? ''); ed.bulkPick = null; break;
+    case 'bset': { const k = el.dataset.k; ed.bulk[k] = el.dataset.none ? null : k === 'note' ? { text: v } : k === 'project' || k === 'fund' ? v : Number(v); ed.bulkPick = null; break; }
+    case 'btag': {
+      const g = ed.bulk.tags, k = el.dataset.k, other = k === 'add' ? 'del' : 'add';
+      g[k] = g[k].includes(v) ? g[k].filter((x) => x !== v) : [...g[k], v];
+      g[other] = g[other].filter((x) => x !== v);
+      break;
+    }
+    case 'bdate': { const iso = ed.layer.querySelector('#ed-bdate')?.value; if (!iso) return; ed.bulk.date = isoToDay(iso); ed.bulkPick = null; break; }
+    case 'bnote': case 'bnew': { const name = ed.layer.querySelector('#ed-bnew')?.value.trim(); if (!name) return;
+      if (v === 'tags') {
+        edBulkAddTags(name); break;
+      }
+      if (v === 'note' || a === 'bnote') { ed.bulk.note = { text: name, add: a === 'bnote' }; ed.bulkPick = null; break; } ed.bulk[v] = name; ed.bulkPick = null; break; }
     case 'apply': edBulkApply(); return;
     case 'del': edBulkDelete(); return;
     case 'merge': edMergeOpen(); break;

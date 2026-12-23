@@ -237,7 +237,8 @@ function tripView(t) {
     ${pendingFor(t).length ? `<button class="card click req-banner" data-act="reqs"><span class="badge">${pendingFor(t).length}</span><span class="txt">${tr('人申请加入此账本，等待你审批', pendingFor(t).length === 1 ? 'request to join is waiting for your approval' : 'requests to join are waiting for your approval')}</span><span class="go">›</span></button>` : ''}
     <button class="invite" data-act="share"><span class="ic">${svg(INVITE_ICON)}</span>
       <span class="txt"><b>${tr('邀请同行的人', 'Invite travel companions')}</b><small>${tr(`已加入 ${joined(t).length}/${n} 人 · 发送链接，共同记账`, `${joined(t).length}/${n} joined · Send a link to split expenses together`)}</small></span>${joined(t).length ? `<span class="avs inv-avs">${joined(t).slice(0, 3).map((m) => avatar(t, m.id)).join('')}</span>` : ''}<span class="go">›</span></button>
-    <button class="card click to-ledger" data-act="link">${planetSvg(PLANET_BRAND, { px: 30, spin: false })}<span class="txt"><b>${tr('同步到行星记账', 'Sync to Planet Ledger')}</b><small>${tr('将本人分摊的支出记入个人账本', 'Add your share to your personal ledger')}</small></span><span class="go">›</span></button>
+    <button class="card click to-ledger" data-act="link">${planetSvg(PLANET_BRAND, { px: 30, spin: false })}<span class="txt"><b>${tr('同步到行星记账', 'Sync to Planet Ledger')}</b><small>${tr('付款、退还与分摊一并记入个人账本', 'Payments, paybacks and your share')}</small></span><span class="go">›</span></button>
+    ${dupBanner(t)}
     <div class="seg tseg">${tabs.map(([k, l]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-v="${k}">${l}</button>`).join('')}</div>
     <div class="stack">${body}</div>
     ${S.sel ? selBar(t) : `<button class="fab" data-act="add" aria-label="${tr('记一笔', 'Add expense')}">＋</button>`}</div>`;
@@ -309,6 +310,8 @@ function copyExp(t, x) {
   openExp(x);
   Object.assign(S.m, { id: undefined, date: today() });
   delete S.m.id;
+  // 关联的行星记账账单只属于原来那一笔，别的成员关联的也不带过来
+  S.m.own = Object.fromEntries(Object.entries(S.m.own ?? {}).map(([u, { tx, part, not, ...o }]) => [u, o]).filter(([, o]) => Object.keys(o).length));
 }
 
 function settleSection(t, cur) {
@@ -333,7 +336,8 @@ function settleView(t) {
   const head1 = multi ? `<div class="card mode-card"><div class="between"><span class="small muted">${each ? tr('分币种结算：各币种分别结清', 'By currency: each currency is settled separately') : tr(`按主币种 ${t.cur} 结算：外币按当日汇率折算`, `In ${t.cur}: other currencies converted at the day's rate`)}</span>
     <button class="btn sm" data-act="settle-mode">${each ? tr('改为按主币种', 'Use main currency') : tr('改为分币种', 'Settle by currency')}</button></div></div>` : '';
   const acts = n ? `<div class="card acts-card"><div class="acts"><button class="btn" data-act="settle-copy">${tr('复制结算单', 'Copy summary')}</button><button class="btn primary" data-act="settle-all">${tr(`一键结清（${n} 笔）`, `Settle all (${n})`)}</button></div></div>` : '';
-  return head1 + parts.map((p) => p.html).join('') + acts;
+  const dup = C.session && exps(t).length ? `<button class="dup-link" data-act="dup">${tr('检查重复账单', 'Check for duplicates')}</button>` : '';
+  return head1 + parts.map((p) => p.html).join('') + acts + dup;
 }
 
 function statsView(t) {
@@ -396,7 +400,7 @@ const syncBtn = () => `<button class="round ico sync" data-s="${C.state}" data-a
 function modalView() {
   const m = S.m;
   if (!m) return '';
-  const forms = { exp: expForm, pay: payForm, trip: tripForm, share: shareForm, account: accountForm, link: linkForm, joinnum: joinNumForm, reqs: reqsForm, detail: detailForm, del: delForm, copied: copiedForm };
+  const forms = { exp: expForm, pay: payForm, trip: tripForm, share: shareForm, account: accountForm, link: linkForm, joinnum: joinNumForm, push: pushForm, dup: dupForm, reqs: reqsForm, detail: detailForm, del: delForm, copied: copiedForm };
   const inner = forms[m.type](m);
   return `<div class="modal" data-act="bg"><div class="card sheet">${inner}</div></div>`;
 }
@@ -512,7 +516,8 @@ function ownBox(t, m) {
   if (!C.session) return '';
   const me = t.members.find(isMe), o = m.own?.[C.session.user] ?? {}, d = C.ledgerInfo;
   const acc = d?.accounts.find((a) => a.id === o.acc);
-  const accChip = me && m.payer === me.id ? `<button class="chip lead ${acc ? 'on' : ''}" data-act="own-acc">${acc ? accTile(acc) : tileOf('wallet')}<span>${acc ? h(acc.name) : tr('支付账户', 'Payment account')}</span></button>` : '';
+  const linked = me && o.tx && (m.payer === me.id) === !o.part;
+  const accChip = linked ? `<button class="chip lead on" data-act="own-tx" aria-label="${tr('取消关联', 'Unlink')}">${tileOf('wallet')}<span>${tr('已关联行星记账账单', 'Linked to Planet Ledger')}</span> ✕</button>` : me && m.payer === me.id ? `<button class="chip lead ${acc ? 'on' : ''}" data-act="own-acc">${acc ? accTile(acc) : tileOf('wallet')}<span>${acc ? h(acc.name) : tr('支付账户', 'Payment account')}</span></button>` : '';
   return `<div><span class="lbl">${tr('本人记账信息', 'Your ledger details')}<span class="muted small">${tr('（同步到行星记账时使用，可不填）', ' (used when syncing to Planet Ledger, optional)')}</span></span>
     <div class="chips">${accChip}<button class="chip lead ${o.proj ? 'on' : ''}" data-act="own-proj">${tileOf('target')}<span>${o.proj ? tr('项目 · ', 'Project · ') + h(o.proj) : tr('项目', 'Project')}</span></button></div></div>`;
 }
@@ -757,6 +762,9 @@ function toast(s) {
 const err = (s) => { const e = document.getElementById('err'); if (e) e.textContent = s; };
 const touch = (t, iid) => { t.updated = Date.now(); save(); if (iid) markItem(t, iid); else markMeta(t); };
 
+function newTrip() {
+  S.m = { type: 'trip', name: '', cur: S.trips[0]?.cur ?? 'EUR', settle: 'base', dest: [], planet: PLANETS_NINE[Math.floor(Math.random() * 9)].key, members: [{ id: uid(), name: shortName() || tr('我', 'Me'), uid: C.session?.user, ...(C.planet ? { planet: C.planet } : {}) }], newm: '' };
+}
 function openExp(x) {
   const t = trip();
   if (x?.kind === 'pay') { S.m = { type: 'pay', id: x.id, amount: (x.cents / 100).toFixed(2), payer: x.payer, to: x.to, date: x.date, cur: curOf(t, x) }; return; }
@@ -797,15 +805,16 @@ function saveExp() {
   if (i >= 0) t.items[i] = x; else t.items.push(x);
   t.lastPayer = m.payer;
   touch(t, x.id); S.m = null; render();
+  if (m.push) { toast(tr(`已记入「${t.name}」`, `Added to "${t.name}"`)); tagTx(m.push, t).catch(() => {}); }
 }
 
 app.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-act]');
   if (!el) return;
   const a = el.dataset.act, v = el.dataset.v, t = trip(), m = S.m ?? S.g;
-  if (a === 'bg') { if (e.target === el) { S.m = null; render(); } return; }
+  if (a === 'bg') { if (e.target === el) { S.m = null; S.push = null; render(); } return; }
   switch (a) {
-    case 'close': S.m = null; break;
+    case 'close': S.m = null; S.push = null; break;
     case 'w-planet': S.w.planet = v; break;
     case 'w-skip': ls.set('trip.welcomed', true); S.w = null; break;
     case 'w-go': {
@@ -818,7 +827,7 @@ app.addEventListener('click', async (e) => {
     case 'home': S.tid = null; S.tab = 'bills'; S.sel = null; history.replaceState(null, '', location.pathname); break;
     case 'open': S.tid = el.dataset.id; S.tab = 'bills'; scrollTo(0, 0); break;
     case 'tab': S.tab = v; S.sel = null; break;
-    case 'new-trip': S.m = { type: 'trip', name: '', cur: S.trips[0]?.cur ?? 'EUR', settle: 'base', dest: [], planet: PLANETS_NINE[Math.floor(Math.random() * 9)].key, members: [{ id: uid(), name: shortName() || tr('我', 'Me'), uid: C.session?.user, ...(C.planet ? { planet: C.planet } : {}) }], newm: '' }; break;
+    case 'new-trip': newTrip(); break;
     case 'edit-trip': S.m = { type: 'trip', id: t.id, name: t.name, cur: t.cur, settle: t.settle ?? 'base', dest: [...(t.dest ?? [])], planet: t.planet, members: t.members.map((p) => ({ ...p })), newm: '' }; break;
     case 'planet': m.planet = v; break;
     case 'madd': if (!m.newm.trim()) return; m.members.push({ id: uid(), name: m.newm.trim() }); m.newm = ''; render(); app.querySelector('[data-f="newm"]')?.focus(); return;
@@ -839,7 +848,9 @@ app.addEventListener('click', async (e) => {
         if (gone.length) kick(t, gone);
       }
       else { const n = { id: newId(), name, cur: m.cur, settle: m.settle, dest: m.dest ?? [], planet: m.planet, members, items: [], created: Date.now() }; S.trips.push(n); S.tid = n.id; }
-      touch(trip()); S.m = null; break;
+      touch(trip()); S.m = null;
+      if (S.push) startPush(trip(), S.push.tx, S.push.data);
+      break;
     }
     case 'del-trip': {
       const leave = t.cloud && t.cloud.owner !== C.session?.user;
@@ -908,14 +919,14 @@ app.addEventListener('click', async (e) => {
       const c = el.dataset.c || undefined, x = plan(t, c)[+v];
       const pid = uid();
       t.items.push({ id: pid, kind: 'pay', payer: x.from, to: x.to, cents: x.cents, date: today(), ts: Date.now(), ...(c && c !== t.cur ? { cur: c } : {}) });
-      touch(t, pid); toast(tr(`已记录：${mname(t, x.from)} 还款给 ${mname(t, x.to)} ${money(x.cents, c ?? t.cur)}`, `Recorded: ${mname(t, x.from)} paid ${mname(t, x.to)} ${money(x.cents, c ?? t.cur)}`)); break;
+      touch(t, pid); toast(tr(`已记录：${mname(t, x.from)} 还款给 ${mname(t, x.to)} ${money(x.cents, c ?? t.cur)}`, `Recorded: ${mname(t, x.from)} paid ${mname(t, x.to)} ${money(x.cents, c ?? t.cur)}`)); render(); offerLink(t); return;
     }
     case 'settle-mode': t.settle = eachMode(t) ? 'base' : 'each'; touch(t); break;
     case 'settle-all': {
       const plans = eachMode(t) ? usedCurs(t).map((c) => [c, plan(t, c)]) : [[undefined, plan(t)]], n = plans.reduce((a, [, P]) => a + P.length, 0);
       if (!await ask({ title: tr('一键结清', 'Settle all'), text: tr(`将按建议记录 ${n} 笔还款，记录后全部成员结清。`, `${nEn(n, 'repayment')} will be recorded as suggested, and everyone will be settled up.`), ok: tr('记录还款', 'Record repayments') })) return;
       for (const [c, P] of plans) for (const x of P) { const pid = uid(); t.items.push({ id: pid, kind: 'pay', payer: x.from, to: x.to, cents: x.cents, date: today(), ts: Date.now(), ...(c && c !== t.cur ? { cur: c } : {}) }); touch(t, pid); }
-      toast(tr(`已结清，共记录 ${n} 笔还款`, `All settled. ${nEn(n, 'repayment')} recorded.`)); break;
+      toast(tr(`已结清，共记录 ${n} 笔还款`, `All settled. ${nEn(n, 'repayment')} recorded.`)); render(); offerLink(t); return;
     }
     case 'settle-copy': {
       const tot = total(t), sec = eachMode(t) ? usedCurs(t).map((c) => [c, plan(t, c)]).filter(([, P]) => P.length) : [[t.cur, plan(t)]];
@@ -948,7 +959,17 @@ app.addEventListener('click', async (e) => {
       break;
     case 'account': S.m = C.session ? { type: 'account' } : { type: 'login', user: '', pass: '', pass2: '' }; break;
     case 'link': return openLink(t);
-    case 'link-me': m.mid = v; break;
+    case 'link-me': m.mid = v; m.error = ''; linkLook(m); break;
+    case 'link-dup': if (m.skip.has(v)) m.skip.delete(v); else m.skip.add(v); break;
+    case 'push-to': startPush(S.trips.find((x) => x.id === v), m.tx, m.data); break;
+    case 'push-new': S.push = { tx: m.tx, data: m.data }; newTrip(); break;
+    case 'own-tx': setOwn(m, { tx: null, part: null }); break;
+    case 'dup': return openDups(t);
+    case 'dup-me': m.mid = v; return dupLoad(t, m);
+    case 'dup-on': m.list[+v].on = !m.list[+v].on; break;
+    case 'dup-no': dupReject(t, m.list[+v]); m.list.splice(+v, 1); if (C.dups?.[t.id]) C.dups[t.id].n = m.list.length; break;
+    case 'dup-ai': return dupAi(t, m);
+    case 'dup-go': return runMerge(t);
     case 'link-go': return runLink(t, el);
     case 'join-num': S.m = { type: 'joinnum', num: '', name: shortName(), planet: C.planet || PLANETS_NINE[Math.floor(Math.random() * 9)].key }; break;
     case 'join-req': {
@@ -1224,11 +1245,12 @@ window.addEventListener('hashchange', fromHash);
  * 用完把参数从地址栏抹掉（刷新不会再弹一次）；没登录时停在登录页。小程序里走的是 @mp-trip.js 的 mpTripEnter，这里不管。
  */
 function openFromQuery() {
-  const q = new URLSearchParams(location.search), m = q.get('m'), id = q.get('id');
+  const q = new URLSearchParams(location.search), m = q.get('m'), id = q.get('id'), tx = Number(q.get('tx'));
   if (!m && !id) return;
   history.replaceState(null, '', location.pathname + location.hash);
   if (!C.session) return;
   if (id && S.trips.some((t) => t.id === id)) { S.tid = id; S.tab = 'bills'; render(); scrollTo(0, 0); return; }
+  if (m === 'push' && tx) { openPush(tx); return; }
   if (m === 'new' || m === 'join') {
     const b = document.createElement('button');
     b.setAttribute('data-act', m === 'new' ? 'new-trip' : 'join-num');

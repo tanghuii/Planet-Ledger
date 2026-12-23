@@ -266,6 +266,9 @@ select.mini { width: auto; padding: 4px 8px; font-size: 12px; border-radius: 999
 .cell .note { font-size: 15px; line-height: 22px; white-space: pre-wrap; word-break: break-word; user-select: text; }
 .cell .tile { width: 22px; height: 22px; border-radius: 7px; font-size: 8px; }
 .cells { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.dt-trip { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-size: 14px; }
+.dt-trip > span:not(.tile):not(.muted) { flex: 1; }
+.dt-trip > .muted { font-size: 18px; margin: 0; }
 .btns3 { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 10px; }
 .btns3 .btn { height: 44px; }
 /* 账单详情：和 App 一样是一整页。顶上返回栏，底下三个按钮贴着屏幕底边，中间的内容从按钮下面滑过去 */

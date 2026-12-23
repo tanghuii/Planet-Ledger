@@ -180,9 +180,9 @@
 .swstrip.del { left: 100%; background: var(--expense); }
 .swstrip.copy { right: 100%; background: #5B8DEF; }
 .swstrip.armed { opacity: 1; }
-.row.tx .ck { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line); flex: none; display: grid; place-items: center; }
-.row.tx .ck.on { background: var(--primary); border-color: var(--primary); }
-.row.tx .ck.on::after { content: ""; width: 6px; height: 10px; border: solid var(--on-primary); border-width: 0 2px 2px 0; transform: translate(0, -1px) rotate(45deg); }
+.row.tx .ck, .dup .ck { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line); flex: none; display: grid; place-items: center; }
+.row.tx .ck.on, .dup .ck.on { background: var(--primary); border-color: var(--primary); }
+.row.tx .ck.on::after, .dup .ck.on::after { content: ""; width: 6px; height: 10px; border: solid var(--on-primary); border-width: 0 2px 2px 0; transform: translate(0, -1px) rotate(45deg); }
 .row.tx.picked { background: color-mix(in srgb, var(--primary) 10%, transparent); }
 .selbar { position: fixed; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); max-width: 616px; margin: 0 auto; display: flex; align-items: center; gap: 10px; z-index: 8; padding: 10px 12px; }
 .selbar .main { flex: 1; min-width: 0; }
@@ -285,3 +285,20 @@
 .wel-grid button { height: 64px; border-radius: 16px; border: 1.5px solid var(--line); background: var(--field); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 12px; color: var(--text); cursor: pointer; font: inherit; font-size: 12px; }
 .wel-grid button.on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary); font-weight: 700; }
 .wel-go { margin-top: auto; height: 50px; border-radius: 25px; font-size: 17px; width: 100%; }
+
+/* 从行星记账传一笔过来：选旅行账本 */
+.push-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.push-list { display: grid; gap: 4px; }
+.push-list .ed-opt svg { flex: none; }
+.push-list .ed-opt small { flex: none; }
+.link-sum { display: grid; gap: 4px; padding: 10px 12px; border-radius: 14px; background: color-mix(in srgb, var(--text) 5%, transparent); }
+
+/* 检查重复账单 */
+.dup-list { display: grid; gap: 8px; }
+.dup { border-radius: 16px; background: color-mix(in srgb, var(--text) 5%, transparent); }
+.dup.on { background: color-mix(in srgb, var(--primary) 14%, transparent); }
+.dup-in { width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 12px 4px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.dup-tx { flex: 1; min-width: 0; display: grid; gap: 3px; font-size: 14px; }
+.dup-no { display: block; margin-left: auto; padding: 4px 12px 10px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.dup-tip { display: block; width: max-content; margin: 8px 4px 0 auto; padding: 4px 11px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary); font: inherit; font-size: 12px; cursor: pointer; }
+.dup-link { display: block; margin: 0 auto; padding: 6px 12px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }

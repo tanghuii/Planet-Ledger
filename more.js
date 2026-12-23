@@ -177,6 +177,7 @@ function detailView() {
     </div>
     <div class="cell"><div class="muted">${tr('备注', 'Note')}</div><div class="note ${t.note ? '' : 'muted'}">${h(t.note) || tr('无', 'None')}</div></div>
     <div class="cells">${cells}</div>
+    ${t.kind === KIND.EXPENSE && t.id < 8e15 ? `<a class="cell click dt-trip" href="trip/?m=push&tx=${t.id}">${iconTile('plane')}<span>${tr('记入旅行账本', 'Add to a trip')}</span><span class="muted">›</span></a>` : ''}
     ${typeof spDetailBox === 'function' ? spDetailBox(t, L) : ''}
     ${t.kind === KIND.EXPENSE && typeof moodRater === 'function' ? `<div class="cell mood-cell"><div class="muted">${tr('这笔花得值吗？', 'Worth it?')}</div>${moodRater(txScore(t), 'tx', t.id)}</div>` : ''}
     ${typeof lkExpenseBox === 'function' ? (t.kind === KIND.EXPENSE ? lkExpenseBox(t, L, false) : t.kind === KIND.INCOME ? lkIncomeBox(t, L) : '') : `
