@@ -177,7 +177,7 @@ function detailView() {
     </div>
     <div class="cell"><div class="muted">${tr('备注', 'Note')}</div><div class="note ${t.note ? '' : 'muted'}">${h(t.note) || tr('无', 'None')}</div></div>
     <div class="cells">${cells}</div>
-    ${t.kind === KIND.EXPENSE && t.id < 8e15 ? `<a class="cell click dt-trip" href="trip/?m=push&tx=${t.id}">${iconTile('plane')}<span>${tr('记入旅行账本', 'Add to a trip')}</span><span class="muted">›</span></a>` : ''}
+    ${toTrip(t) ? `<a class="cell click dt-trip" href="trip/?m=push&tx=${t.id}">${iconTile('plane')}<span>${tr('记入旅行账本', 'Add to a trip')}</span><span class="muted">›</span></a>` : ''}
     ${typeof spDetailBox === 'function' ? spDetailBox(t, L) : ''}
     ${t.kind === KIND.EXPENSE && typeof moodRater === 'function' ? `<div class="cell mood-cell"><div class="muted">${tr('这笔花得值吗？', 'Worth it?')}</div>${moodRater(txScore(t), 'tx', t.id)}</div>` : ''}
     ${typeof lkExpenseBox === 'function' ? (t.kind === KIND.EXPENSE ? lkExpenseBox(t, L, false) : t.kind === KIND.INCOME ? lkIncomeBox(t, L) : '') : `
@@ -188,6 +188,11 @@ function detailView() {
     <div class="dt-foot"><div class="btns3"><button class="btn danger" data-act="view-delete">${tr('删除', 'Delete')}</button><button class="btn" data-act="view-copy">${tr('复制', 'Copy')}</button><button class="btn primary" data-act="edit" data-v="${t.id}">${tr('修改', 'Edit')}</button></div></div>
   </div>`;
 }
+/**
+ * 能记入旅行账本的：支出，而且不是旅行账同步进来的。同步进来的编号从 8e15 起，但手机上后来新建的账单会接着这个编号往上涨，
+ * 所以还要看备注的结尾（和 trip/link.js 的 GEN_NOTE、App 的 TripLink.GEN_NOTE 一样）。
+ */
+const toTrip = (t) => t.kind === KIND.EXPENSE && !(t.id >= 8e15 && /（(本人付款|旅行分摊|.* 付款(，结算时支付)?)）$/.test(t.note ?? ''));
 /** 正在看的这笔账（state.view 指的那笔还在）。 */
 const viewingTx = () => state.view != null && !state.loading && state.data.tx.has(state.view);
 /** 详情页的返回：回到上一笔的详情（从详情里点进来的），没有就回到原来的页面。 */

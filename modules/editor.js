@@ -967,6 +967,18 @@ function edBulkAddTags(text) {
   const names = text.split(/[\s#,，]+/).filter(Boolean), g = ed.bulk.tags;
   g.add = [...new Set([...g.add, ...names])]; g.del = g.del.filter((x) => !names.includes(x));
 }
+/** 所选里能记入旅行账本的（支出）。 */
+const edTripIds = () => [...state.sel].filter((id) => { const t = state.data.tx.get(id); return t && toTrip(t); });
+/** 所选的几笔一起记入旅行账本：带着编号打开旅行记账那一页，在那边选账本和分摊成员。 */
+function edBulkTrip() {
+  const ids = edTripIds();
+  if (!ids.length) return;
+  if (ids.length > 200) { edToast(tr('一次最多记入 200 笔', 'Up to 200 entries at a time')); return; }
+  edExitSelect();
+  const a = document.createElement('a');
+  a.href = `trip/?m=push&tx=${ids.join(',')}`;
+  document.body.appendChild(a); a.click(); a.remove();
+}
 function edSelBar() {
   const n = state.sel.size, b = ed.bulk, vis = edVisibleIds();
   const all = vis.length > 0 && vis.every((id) => state.sel.has(id));
@@ -990,7 +1002,7 @@ function edSelBar() {
   ];
   return `<div class="ed-selbar">
     <div class="ed-selhead"><button class="ed-x" data-ed="exit" aria-label="${tr('退出多选', 'Exit selection')}">✕</button><b>${tr(`已选 ${n} 笔`, `${n} selected`)}</b><button class="btn link" data-ed="all">${all ? tr('全不选', 'Select none') : tr('全选', 'Select all')}</button></div>
-    <div class="ed-chips">${chips.filter(([k, on], i) => on || i < 5 || ed.bulkMore).map((c) => c[2]).join('')}<button class="chip" data-ed="bmore" aria-expanded="${!!ed.bulkMore}">${ed.bulkMore ? tr('收起', 'Less') : tr('更多', 'More')} ${ed.bulkMore ? '▴' : '▾'}</button></div>
+    <div class="ed-chips">${chips.filter(([k, on], i) => on || i < 5 || ed.bulkMore).map((c) => c[2]).join('')}<button class="chip" data-ed="trip" ${edTripIds().length ? '' : 'disabled'}>${edSvg('plane')}<span>${tr('记入旅行账本', 'Add to a trip')}</span></button><button class="chip" data-ed="bmore" aria-expanded="${!!ed.bulkMore}">${ed.bulkMore ? tr('收起', 'Less') : tr('更多', 'More')} ${ed.bulkMore ? '▴' : '▾'}</button></div>
     <div class="ed-selbtns three"><button class="btn danger" data-ed="del" ${n && !ed.busy ? '' : 'disabled'}>${tr('删除', 'Delete')}</button>
       <button class="btn" data-ed="merge" ${n >= 2 && !ed.busy ? '' : 'disabled'}>${tr('合并', 'Merge')}</button>
       <button class="btn primary" data-ed="apply" ${plan && !ed.busy ? '' : 'disabled'}>${ed.busy || (plan ? tr(`应用 ${plan} 笔`, `Apply to ${plan}`) : tr('应用多笔', 'Apply'))}</button></div>
@@ -1198,6 +1210,7 @@ async function edLayerClick(ev) {
         edBulkAddTags(name); break;
       }
       if (v === 'note' || a === 'bnote') { ed.bulk.note = { text: name, add: a === 'bnote' }; ed.bulkPick = null; break; } ed.bulk[v] = name; ed.bulkPick = null; break; }
+    case 'trip': edBulkTrip(); return;
     case 'apply': edBulkApply(); return;
     case 'del': edBulkDelete(); return;
     case 'merge': edMergeOpen(); break;

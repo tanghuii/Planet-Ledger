@@ -849,7 +849,8 @@ app.addEventListener('click', async (e) => {
       }
       else { const n = { id: newId(), name, cur: m.cur, settle: m.settle, dest: m.dest ?? [], planet: m.planet, members, items: [], created: Date.now() }; S.trips.push(n); S.tid = n.id; }
       touch(trip()); S.m = null;
-      if (S.push) startPush(trip(), S.push.tx, S.push.data);
+      if (S.push?.txs) pickPush(trip(), S.push);
+      else if (S.push) startPush(trip(), S.push.tx, S.push.data);
       break;
     }
     case 'del-trip': {
@@ -961,8 +962,11 @@ app.addEventListener('click', async (e) => {
     case 'link': return openLink(t);
     case 'link-me': m.mid = v; m.error = ''; linkLook(m); break;
     case 'link-dup': if (m.skip.has(v)) m.skip.delete(v); else m.skip.add(v); break;
-    case 'push-to': startPush(S.trips.find((x) => x.id === v), m.tx, m.data); break;
-    case 'push-new': S.push = { tx: m.tx, data: m.data }; newTrip(); break;
+    case 'push-to': { const to = S.trips.find((x) => x.id === v); if (!m.txs) return pushOne(to, m.tx, m.data); pickPush(to, m); break; }
+    case 'push-same': if (m.busy) return; m.same[+v].on = !m.same[+v].on; break;
+    case 'push-new': S.push = { ...m }; newTrip(); break;
+    case 'push-back': if (m.busy) return; m.tid = null; break;
+    case 'push-many': return pushMany(m);
     case 'own-tx': setOwn(m, { tx: null, part: null }); break;
     case 'dup': return openDups(t);
     case 'dup-me': m.mid = v; return dupLoad(t, m);
@@ -1245,7 +1249,7 @@ window.addEventListener('hashchange', fromHash);
  * 用完把参数从地址栏抹掉（刷新不会再弹一次）；没登录时停在登录页。小程序里走的是 @mp-trip.js 的 mpTripEnter，这里不管。
  */
 function openFromQuery() {
-  const q = new URLSearchParams(location.search), m = q.get('m'), id = q.get('id'), tx = Number(q.get('tx'));
+  const q = new URLSearchParams(location.search), m = q.get('m'), id = q.get('id'), tx = q.get('tx');
   if (!m && !id) return;
   history.replaceState(null, '', location.pathname + location.hash);
   if (!C.session) return;

@@ -61,9 +61,9 @@ function dupMatch(items, rows, mid, me, home) {
 /** 读行星记账里旅行前后的账单（不含旅行同步过去的、已经关联的）。 */
 async function dupRows(items) {
   const me = C.session.user, days = items.map((q) => epochDayOf(q.x.date));
-  const taken = new Set(S.trips.flatMap((q) => q.items.map((x) => x.own?.[me]?.tx).filter(Boolean)));
+  const taken = new Set(S.trips.flatMap((q) => q.items.map((x) => x.own?.[me]?.tx).filter(Boolean))), ours = linkedTest();
   const rows = await api('GET', `/rest/v1/records?select=id,data&kind=eq.tx&deleted=is.false&data-%3Edate=gte.${Math.min(...days) - DUP_WIDE}&data-%3Edate=lte.${Math.max(...days) + DUP_WIDE}&limit=1000`);
-  return rows.map((r) => ({ ...r.data, id: Number(r.id) })).filter((r) => (r.kind === 0 || r.kind === 1) && !isLinked(r.id) && !taken.has(r.id));
+  return rows.map((r) => ({ ...r.data, id: Number(r.id) })).filter((r) => (r.kind === 0 || r.kind === 1) && !ours(r) && !taken.has(r.id));
 }
 async function dupLook(t, mid) {
   const data = await ledgerInfo(), items = await dupItems(t, mid, data.home), rows = items.length ? await dupRows(items) : [];

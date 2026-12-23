@@ -69,7 +69,15 @@ async function toHome(cents, cur, home, iso) {
 const tagOf = (t) => String(t.name ?? '').replace(/[\s#]+/g, '');
 const withTag = (tags, tag) => [...new Set([...String(tags ?? '').split(' '), tag].filter(Boolean))].join(' ');
 const backId = (tid, iid) => linkId(tid, `${iid}|back`);
-const isLinked = (id) => Number(id) >= LINK_BASE;
+/**
+ * 认出旅行账同步进行星记账的那些行（返回判断函数）。编号从 LINK_BASE 起的不一定都是：手机上后来新建的账单会接着最大的编号往上涨，
+ * 所以要么编号正好是某笔旅行账单算出来的，要么（账本已经删了的）备注是同步时写的那种结尾。
+ */
+const GEN_NOTE = /（(本人付款|旅行分摊|.* 付款(，结算时支付)?)）$/;
+function linkedTest() {
+  const me = C.session?.user, ids = new Set(S.trips.flatMap((t) => [...new Set([...t.items.map((x) => x.id), ...(t.linked?.[me] ?? [])])].flatMap((i) => [linkId(t.id, i), backId(t.id, i)])));
+  return (r) => r.id >= LINK_BASE && (ids.has(r.id) || GEN_NOTE.test(r.note ?? ''));
+}
 
 /** 和本人有关的账单：本人付的（哪怕自己不分摊），或者本人分摊的。 */
 function myItems(t, mid) {
@@ -198,10 +206,10 @@ async function findDups(t, mid, home) {
   if (!need.length) return [];
   const days = need.map((x) => epochDayOf(x.date)), lo = Math.min(...days) - 3, hi = Math.max(...days) + 3;
   const rows = await api('GET', `/rest/v1/records?select=id,data&kind=eq.tx&deleted=is.false&data-%3Edate=gte.${lo}&data-%3Edate=lte.${hi}&limit=1000`);
-  const taken = new Set(S.trips.flatMap((q) => q.items.map((x) => x.own?.[me]?.tx).filter(Boolean))), out = [];
+  const taken = new Set(S.trips.flatMap((q) => q.items.map((x) => x.own?.[me]?.tx).filter(Boolean))), out = [], ours = linkedTest();
   for (const x of need) {
     const d = epochDayOf(x.date), xc = curOf(t, x);
-    const hit = rows.map((r) => ({ ...r.data, id: Number(r.id) })).filter((r) => r.kind === 0 && !isLinked(r.id) && !taken.has(r.id) && !(x.own?.[me]?.not ?? []).includes(r.id) && Math.abs(r.date - d) <= 3
+    const hit = rows.map((r) => ({ ...r.data, id: Number(r.id) })).filter((r) => r.kind === 0 && !ours(r) && !taken.has(r.id) && !(x.own?.[me]?.not ?? []).includes(r.id) && Math.abs(r.date - d) <= 3
       && (r.currency && r.origCents > 0 ? r.currency === xc && r.origCents === x.cents : xc === home && r.amountCents === x.cents))
       .sort((a, b) => Math.abs(a.date - d) - Math.abs(b.date - d))[0];
     if (hit) { taken.add(hit.id); out.push({ iid: x.id, tx: hit }); }
@@ -290,7 +298,7 @@ async function offerLink(t) {
   if (await ask({ title: tr('账已结清', 'All settled'), text: tr('是否将本人的收支同步到行星记账？', 'Sync your share to Planet Ledger?'), ok: tr('去同步', 'Sync'), cancel: tr('暂不', 'Not now') }) && trip() === t) openLink(t);
 }
 
-// ---------------------------------------------------------------- 从行星记账传一笔过来（账单详情页的「记入旅行账本」，网址 ?m=push&tx=编号）
+// ---------------------------------------------------------------- 从行星记账传一笔过来（账单详情页、多选里的「记入旅行账本」，网址 ?m=push&tx=编号，几笔用逗号隔开）
 
 const CAT_SKIP = ['旅行', '旅游', '其他'];
 /** 行星记账的分类 → 旅行记账的分类：先按子分类、大类的名字对，再看备注里的关键词。 */
@@ -303,15 +311,25 @@ function catFromLedger(cats, id, note) {
 }
 const noteFor = (s) => String(s ?? '').replace(/\b[A-Z]{2}\d{2}[A-Z0-9]{10,30}\b/g, '').split('\n')[0].trim().slice(0, 40);
 
-async function openPush(id) {
+/** 这笔行星记账账单对应的旅行账单：传过去的、关联的，或者它本来就是旅行账同步进来的。 */
+function pushedItem(id) {
   const me = C.session.user;
+  for (const t of S.trips) {
+    const x = t.items.find((y) => y.own?.[me]?.tx === id || (id >= LINK_BASE && (linkId(t.id, y.id) === id || backId(t.id, y.id) === id)));
+    if (x) return { t, x };
+  }
+  return null;
+}
+async function openPush(q) {
+  const ids = [...new Set(String(q).split(',').map(Number).filter((n) => n > 0))], id = ids[0];
+  if (!id) return render();
+  if (ids.length > 1) return openPushMany(ids);
   // 已经传过的：直接打开那一笔
   const opened = () => {
-    for (const t of S.trips) {
-      const x = t.items.find((y) => y.own?.[me]?.tx === id);
-      if (x) { S.tid = t.id; S.tab = 'bills'; S.m = { type: 'detail', id: x.id }; render(); toast(tr(`该账单已在「${t.name}」中`, `Already in "${t.name}"`)); return true; }
-    }
-    return false;
+    const p = pushedItem(id);
+    if (!p) return false;
+    S.tid = p.t.id; S.tab = 'bills'; S.m = { type: 'detail', id: p.x.id }; render(); toast(tr(`该账单已在「${p.t.name}」中`, `Already in "${p.t.name}"`));
+    return true;
   };
   if (opened()) return;
   const m = S.m = { type: 'push', tx: null };
@@ -323,13 +341,98 @@ async function openPush(id) {
   } catch (e) { m.error = e.message; }
   if (S.m === m && !opened()) render();
 }
+/** 多选传过来的几笔：已经在旅行账本里的跳过，其余的一起选账本、选分摊成员。 */
+async function openPushMany(ids) {
+  const m = S.m = { type: 'push', tx: null, txs: null };
+  render();
+  try {
+    const rows = await txRows(ids), d = await ledgerInfo(), ours = linkedTest();
+    const all = ids.map((id) => rows.get(id)).filter((r) => r && !r.deleted).map((r) => ({ ...r.data, id: Number(r.id) }));
+    const list = all.filter((x) => x.kind === 0 && x.amountCents > 0 && !ours(x) && !pushedItem(x.id));
+    if (!all.length) throw new Error(tr('未找到所选账单，请待行星记账同步后重试。', 'Entries not found. Let Planet Ledger finish syncing, then try again.'));
+    if (!list.length) { if (S.m === m) { S.m = null; render(); toast(tr('所选账单均已在旅行账本中', 'These are already in your trips')); } return; }
+    m.txs = list.sort((a, b) => a.date - b.date || a.id - b.id); m.skip = ids.length - list.length; m.data = d;
+  } catch (e) { m.error = e.message; }
+  if (S.m === m) render();
+}
 function pushForm(m) {
   const x = m.tx, list = [...S.trips].sort((a, b) => b.updated - a.updated);
+  const many = m.txs, to = many && m.tid ? S.trips.find((t) => t.id === m.tid) : null;
+  const row = (t, act) => `<button class="ed-opt" data-act="${act}" data-v="${t.id}">${planetSvg(t.planet, { px: 30, spin: false })}<span>${h(t.name)}</span><small class="muted">${tr(`${t.members.length} 人`, nEn(t.members.length, 'person', 'people'))}</small></button>`;
+  const sum = many ? `<div class="between"><span>${tr(`${many.length} 笔`, nEn(many.length, 'entry', 'entries'))}${m.skip ? `<small class="muted">${tr(` · 跳过 ${m.skip} 笔`, ` · ${m.skip} skipped`)}</small>` : ''}</span><b class="num">${money(many.reduce((s, q) => s + q.amountCents, 0), m.data.home)}</b></div>` : '';
+  if (to) return `${head(tr('记入旅行账本', 'Add to a trip'))}${sum}
+    <div class="push-list">${row(to, 'push-back')}</div>
+    <div><span class="lbl">${tr('分摊成员', 'Split among')}</span><div class="chips">${to.members.map((p) => `<button class="chip ${m.parts.includes(p.id) ? 'on' : ''}" data-act="part" data-v="${p.id}">${avatar(to, p.id)}${h(p.name)}</button>`).join('')}</div></div>
+    ${m.same.length ? `<div><span class="lbl">${tr('账本中已有，直接合并', 'Already in this trip, will be merged')}</span><div class="chips">${m.same.map((d, i) => { const x = to.items.find((y) => y.id === d.iid); return x ? `<button class="chip ${d.on ? 'on' : ''}" data-act="push-same" data-v="${i}" aria-pressed="${d.on}">${d.on ? '✓ ' : ''}${h(x.title || labelOf(x))} ${money(x.cents, curOf(to, x))}</button>` : ''; }).join('')}</div></div>` : ''}
+    <div class="err" id="err"></div>
+    <div class="acts"><button class="btn" data-act="push-back">${tr('上一步', 'Back')}</button><button class="btn primary" data-act="push-many" ${m.busy ? 'disabled' : ''}>${m.busy ? tr('正在记入…', 'Adding…') : tr(`记入 ${many.length} 笔`, `Add ${many.length}`)}</button></div>`;
+  if (many) return `${head(tr('记入旅行账本', 'Add to a trip'))}${sum}
+    <div class="push-list">${list.map((t) => row(t, 'push-to')).join('')}</div>
+    <button class="btn" data-act="push-new">${tr('＋ 新建账本', '＋ New trip')}</button>`;
   return `${head(tr('记入旅行账本', 'Add to a trip'))}
     ${!x ? `<p class="${m.error ? 'out' : 'muted'}">${m.error ? h(m.error) : tr('正在读取账单…', 'Loading…')}</p>` : `
     <div class="between"><span class="push-note">${h(noteFor(x.note) || m.data.cats.find((c) => c.id === x.categoryId)?.name || tr('支出', 'Expense'))}</span><b class="num">${x.currency && x.origCents > 0 ? money(x.origCents, x.currency) : money(x.amountCents, m.data.home)}</b></div>
-    <div class="push-list">${list.map((t) => `<button class="ed-opt" data-act="push-to" data-v="${t.id}">${planetSvg(t.planet, { px: 30, spin: false })}<span>${h(t.name)}</span><small class="muted">${tr(`${t.members.length} 人`, nEn(t.members.length, 'person', 'people'))}</small></button>`).join('')}</div>
+    <div class="push-list">${list.map((t) => row(t, 'push-to')).join('')}</div>
     <button class="btn" data-act="push-new">${tr('＋ 新建账本', '＋ New trip')}</button>`}`;
+}
+/** 要记入的账单里，这本旅行账本已经有的（本人付的、还没关联，金额一样、日期差三天以内）：合并，不再多记一笔。 */
+function pushSame(t, txs, home) {
+  const me = C.session.user, mid = t.members.find(isMe)?.id;
+  if (!mid) return [];
+  const items = myItems(t, mid).filter((r) => r.paid && !ownTx(r.x, me, true)).map(({ x }) => ({ x, role: 'paid', want: x.cents, cur: curOf(t, x), home: 0 }));
+  return dupMatch(items, txs, mid, me, home).filter((d) => d.on);
+}
+/** 传一笔：账本里已经有一样的，先问是不是同一笔。 */
+async function pushOne(t, tx, data) {
+  const m = S.m, d = pushSame(t, [tx], data.home)[0], x = d && t.items.find((y) => y.id === d.iid);
+  if (!x) { startPush(t, tx, data); return render(); }
+  const same = await ask({ title: tr('可能是同一笔', 'Possibly the same'), text: tr(`「${t.name}」中已有「${x.title || labelOf(x)}」${md(x.date)} ${money(x.cents, curOf(t, x))}，是否合并？`, `"${t.name}" already has "${x.title || labelOf(x)}", ${md(x.date)}, ${money(x.cents, curOf(t, x))}. Merge them?`), ok: tr('合并', 'Merge'), cancel: tr('单独记入', 'Add separately') });
+  if (S.m !== m) return;
+  if (!same) { startPush(t, tx, data); return render(); }
+  try {
+    await mergeDups(t, t.members.find(isMe).id, [d], data);
+    S.tid = t.id; S.tab = 'bills'; S.m = null; render(); toast(tr('已合并 1 笔', 'Merged 1'));
+  } catch (e) { toast(e.message); }
+}
+/** 几笔一起记：选好账本后再选分摊成员。 */
+function pickPush(t, m) {
+  S.push = null; S.tid = t.id; S.tab = 'bills'; S.sel = null;
+  S.m = { ...m, type: 'push', tid: t.id, parts: t.members.map((p) => p.id), error: '', same: pushSame(t, m.txs, m.data.home) };
+}
+async function pushMany(m) {
+  const me = C.session.user, tid = m.tid, t = S.trips.find((x) => x.id === tid);
+  if (m.busy || !t) return;
+  if (!m.parts.length) return err(tr('请至少选择一位分摊成员。', 'Select at least one person to split with.'));
+  m.busy = true; render();
+  try {
+    const payer = t.members.find(isMe)?.id ?? t.members[0]?.id, parts = t.members.map((p) => p.id).filter((id) => m.parts.includes(id)), now = Date.now(), out = [], used = new Set(t.items.map((x) => x.id));
+    // 连着生成的编号万一撞上就重来，不然后一笔会盖掉前一笔
+    const freshId = () => { let id; do id = uid(); while (used.has(id)); used.add(id); return id; };
+    const same = m.same.filter((d) => d.on), linked = new Set(same.map((d) => d.tx.id));
+    for (const [i, tx] of m.txs.filter((q) => !linked.has(q.id)).entries()) {
+      const f = tx.currency && tx.origCents > 0, cur = f ? tx.currency : m.data.home, date = new Date(tx.date * 864e5).toISOString().slice(0, 10), { cat, sub } = catFromLedger(m.data.cats, tx.categoryId, tx.note);
+      const x = { id: freshId(), kind: 'exp', title: noteFor(tx.note), cat, ...(sub ? { sub } : {}), payer, date, mode: 'eq', parts: [...parts] };
+      if (cur !== t.cur) {
+        const rate = await rateOn(cur, t.cur, date);
+        if (!(rate > 0)) throw new Error(tr(`暂无 ${cur} 汇率，无法折算。`, `No ${cur} rate available, cannot convert.`));
+        Object.assign(x, { cur, rate, rateBase: t.cur });
+      }
+      x.own = { [me]: { ...(tx.accountId ? { acc: tx.accountId } : {}), tx: tx.id, ...(tx.project ? { proj: tx.project } : {}) } };
+      x.cents = f ? tx.origCents : tx.amountCents; x.ts = now + i;
+      out.push(x);
+    }
+    if (same.length) await mergeDups(t, payer, same, m.data);
+    const to = S.trips.find((x) => x.id === tid);
+    if (!to) throw new Error(tr('该账本已不存在。', 'This trip no longer exists.'));
+    // 等汇率的时候别处可能已经记过了
+    const add = out.filter((x) => !pushedItem(x.own[me].tx));
+    to.items.push(...add);
+    for (const x of add) touch(to, x.id);
+    if (S.m === m) S.m = null;
+    render();
+    toast(tr(`已记入 ${add.length} 笔${same.length ? `，合并 ${same.length} 笔` : ''}`, `Added ${add.length}${same.length ? `, merged ${same.length}` : ''}`));
+    tagTxs(add.map((x) => x.own[me].tx), to).catch(() => {});
+  } catch (e) { m.busy = false; if (S.m === m) { render(); err(e.message); } }
 }
 /** 选好旅行账本：打开「记一笔」，金额、币种、日期、分类、支付账户都填好，只剩选谁分摊。 */
 function startPush(t, tx, data) {
@@ -342,12 +445,15 @@ function startPush(t, tx, data) {
   if (S.m.cur !== t.cur) fetchRate(S.m);
 }
 /** 传过去的那笔账单在行星记账里也带上旅行账本的标签。 */
-async function tagTx(id, t) {
-  const r = (await txRows([id])).get(id);
-  if (!r || r.deleted) return;
-  const tags = withTag(r.data.tags, tagOf(t));
-  if (tags !== r.data.tags) await putRows([{ user_id: C.session.user, kind: 'tx', id, deleted: false, data: { ...r.data, tags } }]);
+async function tagTxs(ids, t) {
+  const rows = [];
+  for (const [id, r] of ids.length ? await txRows(ids) : []) {
+    const tags = withTag(r.data?.tags, tagOf(t));
+    if (!r.deleted && tags !== r.data.tags) rows.push({ user_id: C.session.user, kind: 'tx', id, deleted: false, data: { ...r.data, tags } });
+  }
+  if (rows.length) await putRows(rows);
 }
+const tagTx = (id, t) => tagTxs([id], t);
 
 async function ledgerInfo() {
   if (C.ledgerInfo && Date.now() - C.ledgerInfo.at < 300000) return C.ledgerInfo;
