@@ -176,8 +176,6 @@
 .subchips { margin-top: 8px; }
 .chip.sub { font-size: 13px; padding: 3px 10px 3px 3px; }
 .chip.sub .tile.sm { width: 20px; height: 20px; border-radius: 7px; }
-.subs { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: 12px; color: var(--muted); }
-.subs b { color: var(--text); font-weight: 500; }
 .row.tx { position: relative; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .sw-clip { overflow: hidden; }
 .swstrip { position: absolute; top: 2px; bottom: 2px; display: grid; place-items: center; overflow: hidden; border-radius: 12px; color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; opacity: .45; transition: opacity .15s; }
@@ -312,3 +310,12 @@
 .dup-bar .txt { flex: 1; min-width: 0; }
 .dup-bar small { color: var(--primary); font-size: 12px; font-weight: 400; }
 .dup-bar .go { font-size: 20px; line-height: 1; color: var(--muted); }
+
+/* 统计页：分类下面的子分类小按钮、展开后的条目 */
+.st-cat small { font-size: 12px; } .st-go { display: inline-block; margin-left: 8px; font-size: 20px; line-height: 16px; color: var(--muted); transition: transform .15s; } .st-go.open { transform: rotate(90deg); color: var(--primary); }
+.subs { display: flex; flex-wrap: wrap; gap: 6px; margin: 1px 0 5px 40px; }
+.st-sub { padding: 3px 10px; border: 1px solid var(--stroke); border-radius: 999px; background: linear-gradient(180deg, var(--shine2), transparent 60%), var(--card); box-shadow: var(--opt-shadow); color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.st-sub b { color: var(--text); font-size: 12px; }
+.st-sub.on { background: color-mix(in srgb, var(--primary) 16%, transparent); border-color: color-mix(in srgb, var(--primary) 60%, transparent); color: var(--primary); } .st-sub.on b { color: var(--primary); }
+.st-list { margin: 2px 0 6px 40px; padding: 2px 10px; border-radius: 14px; border: 1px solid var(--opt-line); background: color-mix(in srgb, var(--primary) 5%, transparent); }
+.st-list .title { font-size: 14px; } .st-list .sub { font-size: 12px; color: var(--muted); }

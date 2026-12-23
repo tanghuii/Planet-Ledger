@@ -340,18 +340,28 @@ function settleView(t) {
   return head1 + parts.map((p) => p.html).join('') + acts + dup;
 }
 
+/** 统计页展开后的一笔：日期、付款人、金额，点开看详情。 */
+function statRow(t, x) {
+  return `<div class="row click st-tx" role="button" data-act="detail" data-id="${x.id}"><div class="tile sm" style="background:${colorOf(x)}">${svg(iconOf(x))}</div>
+    <div class="main"><div class="title">${h(x.title || labelOf(x))}</div><div class="sub">${md(x.date)} · ${h(mname(t, x.payer))}${tr(' 付', ' paid')}</div></div>
+    <div class="amt"><span class="num">${money(x.cents, curOf(t, x))}</span>${foreign(t, x) ? `<span class="small muted">≈ ${inBase(t, x) ? money(inBase(t, x), t.cur) : tr('汇率获取中', 'Fetching rate…')}</span>` : ''}</div></div>`;
+}
 function statsView(t) {
   const tot = total(t);
   if (!tot) return `<div class="card empty">${planetSvg(t.planet, { px: 60, mood: 0 })}<p class="muted">${tr('暂无支出', 'No expenses yet')}</p></div>`;
   const byCat = CATS.map((c) => [c, exps(t).filter((x) => catOf(x.cat) === c).reduce((s, x) => s + inBase(t, x), 0)]).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
-  const subs = (c) => { const m = new Map(); for (const x of exps(t).filter((y) => catOf(y.cat) === c)) { const sb = subOf(x); const key = sb?.k ?? ''; m.set(key, [sb, (m.get(key)?.[1] ?? 0) + inBase(t, x)]); } return [...m.values()].sort((a, b) => b[1] - a[1]); };
+  // 点开的是哪个分类、哪个子分类（s 是 null 看全部，'' 是未细分）
+  const open = S.stat?.t === t.id ? S.stat : null;
+  const of = (c) => exps(t).filter((x) => catOf(x.cat) === c).sort((x, y) => y.date.localeCompare(x.date) || y.ts - x.ts);
+  const subs = (c) => { const m = new Map(); for (const x of of(c)) { const sb = subOf(x), key = sb?.k ?? ''; m.set(key, [sb, (m.get(key)?.[1] ?? 0) + inBase(t, x)]); } return [...m.values()].sort((x, y) => y[1] - x[1]); };
+  const chips = (c) => { const l = subs(c); return l.some(([sb]) => sb) ? `<div class="subs">${l.map(([sb, v]) => { const on = open?.c === c.k && open.s === (sb?.k ?? ''); return `<button class="st-sub ${on ? 'on' : ''}" data-act="stat-sub" data-c="${c.k}" data-v="${sb?.k ?? ''}" aria-pressed="${on}">${h(sb?.n ?? tr('未细分', 'General'))} <b class="num">${money(v, t.cur)}</b></button>`; }).join('')}</div>` : ''; };
+  const list = (c) => (open?.c === c.k ? `<div class="st-list">${of(c).filter((x) => open.s == null || (subOf(x)?.k ?? '') === open.s).map((x) => statRow(t, x)).join('')}</div>` : '');
   const L = ledger(t), byMem = t.members.map((m) => [m, L[m.id].owe]).sort((a, b) => b[1] - a[1]), mx = Math.max(1, ...byMem.map(([, v]) => v));
   const days = new Set(exps(t).map((x) => x.date)).size;
   return `<div class="card"><div class="hd"><span>${tr('按分类', 'By category')}</span><span class="small muted">${tr(`${days} 天 · 日均 ${money(Math.round(tot / days), t.cur)}`, `${nEn(days, 'day')} · ${money(Math.round(tot / days), t.cur)}/day`)}</span></div>
-    ${byCat.map(([c, v]) => `<div class="row"><div class="tile sm" style="background:${c.c}">${svg(c.i)}</div><div class="main"><div class="between"><span>${c.n}</span>
-      <span><span class="small muted">${Math.round(v / tot * 100)}%</span> <span class="num">${money(v, t.cur)}</span></span></div>
-      <div class="bar"><i style="width:${v / tot * 100}%;background:${c.c}"></i></div>
-      ${subs(c).some(([sb]) => sb) ? `<div class="subs">${subs(c).map(([sb, sv]) => `<span>${h(sb?.n ?? tr('未细分', 'General'))} <b class="num">${money(sv, t.cur)}</b></span>`).join('')}</div>` : ''}</div></div>`).join('')}</div>
+    ${byCat.map(([c, v]) => `<div class="row click st-cat" role="button" data-act="stat-cat" data-v="${c.k}" aria-expanded="${open?.c === c.k}"><div class="tile sm" style="background:${c.c}">${svg(c.i)}</div><div class="main"><div class="between"><span>${c.n}<small class="muted"> · ${tr(`${of(c).length} 笔`, of(c).length)}</small></span>
+      <span><span class="small muted">${Math.round(v / tot * 100)}%</span> <span class="num">${money(v, t.cur)}</span><span class="st-go ${open?.c === c.k ? 'open' : ''}">›</span></span></div>
+      <div class="bar"><i style="width:${v / tot * 100}%;background:${c.c}"></i></div></div></div>${chips(c)}${list(c)}`).join('')}</div>
     <div class="card"><div class="hd">${tr('成员支出', 'By member')}</div>
     ${byMem.map(([m, v]) => `<div class="row">${avatar(t, m.id)}<div class="main"><div class="between"><span>${h(m.name)}</span><span class="num">${money(v, t.cur)}</span></div>
       <div class="bar"><i style="width:${v / mx * 100}%;background:${AV[t.members.indexOf(m) % AV.length]}"></i></div></div></div>`).join('')}</div>`;
@@ -827,6 +837,8 @@ app.addEventListener('click', async (e) => {
     case 'home': S.tid = null; S.tab = 'bills'; S.sel = null; history.replaceState(null, '', location.pathname); break;
     case 'open': S.tid = el.dataset.id; S.tab = 'bills'; scrollTo(0, 0); break;
     case 'tab': S.tab = v; S.sel = null; break;
+    case 'stat-cat': S.stat = S.stat?.t === t.id && S.stat.c === v ? null : { t: t.id, c: v, s: null }; break;
+    case 'stat-sub': { const o = S.stat, c = el.dataset.c, same = o?.t === t.id && o.c === c && o.s === (v ?? ''); S.stat = { t: t.id, c, s: same ? null : v ?? '' }; break; }
     case 'new-trip': newTrip(); break;
     case 'edit-trip': S.m = { type: 'trip', id: t.id, name: t.name, cur: t.cur, settle: t.settle ?? 'base', dest: [...(t.dest ?? [])], planet: t.planet, members: t.members.map((p) => ({ ...p })), newm: '' }; break;
     case 'planet': m.planet = v; break;
