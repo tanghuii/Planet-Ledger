@@ -238,7 +238,7 @@ function tripView(t) {
     <button class="invite" data-act="share"><span class="ic">${svg(INVITE_ICON)}</span>
       <span class="txt"><b>${tr('邀请同行的人', 'Invite travel companions')}</b><small>${tr(`已加入 ${joined(t).length}/${n} 人 · 发送链接，共同记账`, `${joined(t).length}/${n} joined · Send a link to split expenses together`)}</small></span>${joined(t).length ? `<span class="avs inv-avs">${joined(t).slice(0, 3).map((m) => avatar(t, m.id)).join('')}</span>` : ''}<span class="go">›</span></button>
     <button class="card click to-ledger" data-act="link">${planetSvg(PLANET_BRAND, { px: 30, spin: false })}<span class="txt"><b>${tr('同步到行星记账', 'Sync to Planet Ledger')}</b><small>${tr('付款、退还与分摊一并记入个人账本', 'Payments, paybacks and your share')}</small></span><span class="go">›</span></button>
-    ${dupBanner(t)}
+    ${S.tab === 'settle' ? '' : dupBanner(t)}
     <div class="seg tseg">${tabs.map(([k, l]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-v="${k}">${l}</button>`).join('')}</div>
     <div class="stack">${body}</div>
     ${S.sel ? selBar(t) : `<button class="fab" data-act="add" aria-label="${tr('记一笔', 'Add expense')}">＋</button>`}</div>`;
@@ -335,8 +335,8 @@ function settleView(t) {
   const n = parts.reduce((a, p) => a + p.P.length, 0), multi = usedCurs(t).length > 1;
   const head1 = multi ? `<div class="card mode-card"><div class="between"><span class="small muted">${each ? tr('分币种结算：各币种分别结清', 'By currency: each currency is settled separately') : tr(`按主币种 ${t.cur} 结算：外币按当日汇率折算`, `In ${t.cur}: other currencies converted at the day's rate`)}</span>
     <button class="btn sm" data-act="settle-mode">${each ? tr('改为按主币种', 'Use main currency') : tr('改为分币种', 'Settle by currency')}</button></div></div>` : '';
-  const acts = n ? `<div class="card acts-card"><div class="acts"><button class="btn" data-act="settle-copy">${tr('复制结算单', 'Copy summary')}</button><button class="btn primary" data-act="settle-all">${tr(`一键结清（${n} 笔）`, `Settle all (${n})`)}</button></div></div>` : '';
-  const dup = C.session && exps(t).length ? `<button class="dup-link" data-act="dup">${tr('检查重复账单', 'Check for duplicates')}</button>` : '';
+  const acts = n ? `<div class="home-acts"><button class="btn" data-act="settle-copy">${tr('复制结算单', 'Copy summary')}</button><button class="btn primary" data-act="settle-all">${tr(`一键结清（${n} 笔）`, `Settle all (${n})`)}</button></div>` : '';
+  const dup = C.session && exps(t).length ? `<button class="card click dup-bar" data-act="dup"><span class="tile sm" style="background:var(--primary)">${svg('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>')}</span><span class="txt">${tr('检查重复账单', 'Check for duplicates')}</span>${dupWatch(t) ? `<small>${tr(`${dupWatch(t)} 笔可能重复`, `${dupWatch(t)} possible`)}</small>` : ''}<span class="go">›</span></button>` : '';
   return head1 + parts.map((p) => p.html).join('') + acts + dup;
 }
 

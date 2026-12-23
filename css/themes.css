@@ -116,6 +116,7 @@ html.ap-solid .card.click:not(.cc):hover { box-shadow: var(--card-shadow); }
 html.ap-solid .modal .card:not(.cc) { background: var(--bg); }
 html.ap-solid .quick { background: var(--card); border: var(--bw) solid var(--stroke); box-shadow: var(--card-shadow); backdrop-filter: none; -webkit-backdrop-filter: none; }
 html.ap-solid .seg { background: var(--card); border: var(--bw) solid var(--stroke); }
+html.ap-solid { --opt-bg: var(--card); --opt-line: var(--line); --opt-shadow: none; }
 html.ap-solid :is(.btn:not(.link):not(.primary), .round, .chip, .lang-sw, .tabs, .ed-box, .ed-sub, .hm-ib, .hm-chip, .hm-menu) { border-width: var(--bw); }
 html.ap-solid .tabs, html.ap-solid .ed-selbar { backdrop-filter: none; -webkit-backdrop-filter: none; }
 html.ap-solid .fab { box-shadow: var(--nav-shadow); }

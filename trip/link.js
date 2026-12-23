@@ -358,7 +358,7 @@ async function openPushMany(ids) {
 function pushForm(m) {
   const x = m.tx, list = [...S.trips].sort((a, b) => b.updated - a.updated);
   const many = m.txs, to = many && m.tid ? S.trips.find((t) => t.id === m.tid) : null;
-  const row = (t, act) => `<button class="ed-opt" data-act="${act}" data-v="${t.id}">${planetSvg(t.planet, { px: 30, spin: false })}<span>${h(t.name)}</span><small class="muted">${tr(`${t.members.length} 人`, nEn(t.members.length, 'person', 'people'))}</small></button>`;
+  const row = (t, act) => `<button class="ed-opt" data-act="${act}" data-v="${t.id}">${planetSvg(t.planet, { px: 30, spin: false })}<span>${h(t.name)}</span><small class="muted">${tr(`${t.members.length} 人`, nEn(t.members.length, 'person', 'people'))}</small><span class="go">›</span></button>`;
   const sum = many ? `<div class="between"><span>${tr(`${many.length} 笔`, nEn(many.length, 'entry', 'entries'))}${m.skip ? `<small class="muted">${tr(` · 跳过 ${m.skip} 笔`, ` · ${m.skip} skipped`)}</small>` : ''}</span><b class="num">${money(many.reduce((s, q) => s + q.amountCents, 0), m.data.home)}</b></div>` : '';
   if (to) return `${head(tr('记入旅行账本', 'Add to a trip'))}${sum}
     <div class="push-list">${row(to, 'push-back')}</div>
