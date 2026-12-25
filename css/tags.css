@@ -22,7 +22,6 @@
 .tg-lbtn { border: 0; padding: 0; margin: 0; background: none; cursor: pointer; display: grid; border-radius: 13px; flex: none; }
 .tg-lbtn:active { transform: scale(.92); }
 .tg-list { margin-top: 6px; }
-.tg-detail .tg-list { padding-left: 12px; }
 .tg-none { padding: 0 4px; }
 
 /* 换颜色的弹窗 */
@@ -47,5 +46,4 @@
 .tg-figs .num { font-size: 14px; }
 .tg-flbl { font-size: 11px; }
 .tg-cats { padding: 14px; }
-.tg-cats .tri, .tg-chead .tri { color: var(--muted); font-size: 12px; }
 .tg-chead { padding-top: 6px; padding-bottom: 6px; }

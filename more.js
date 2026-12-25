@@ -457,6 +457,14 @@ function stBudgetMonths(per, y, thisYear, now) {
   return `<div class="card st-bm"><div class="between"><b class="st-h">${tr('每月预算', 'Budget by month')}</b>${head}</div><div class="st-bm-g">${cells}</div></div>`;
 }
 
+/** 能展开的行末尾的「›」，展开后转成朝下（和旅行账本的统计一样）。 */
+const stGo = (open) => `<span class="st-go${open ? ' open' : ''}" aria-hidden="true">›</span>`;
+/** 展开后的条目框。条目多时先列 50 笔，其余点「显示更多」。 */
+const ST_PAGE = 50;
+function stList(list, L) {
+  const n = state.stMore ?? ST_PAGE, left = list.length - n;
+  return `<div class="st-list">${rowsOf(list.slice(0, n), L)}${left > 0 ? `<button class="st-sub st-more" data-act="st-more">${tr(`显示更多（剩余 ${left} 笔）`, `Show more (${left} left)`)}</button>` : ''}</div>`;
+}
 const hasTagPage = () => typeof openTagDetail === 'function';
 /** 标签的颜色和缩写用 tags.js 的（和手机端同一套）；它还没加载时退回主题色和前两个字。 */
 const stTagColor = (tag) => (typeof tagColor === 'function' ? tagColor(tag) : 'var(--primary)');
@@ -490,9 +498,9 @@ function statsView2() {
     const over = `<div class="card cc st-over"><div class="st-three">${col(tr('支出', 'Expense'), totals.expense, 'out')}${col(tr('收入', 'Income'), totals.income, 'in')}${col(tr('结余', 'Net'), totals.income - totals.expense, '')}</div>
         <div class="muted st-count">${tr(`共 ${inRange.length} 笔`, nTx(inRange.length))}</div></div>`;
     main = net ? over + stSavings(inRange, L, grow) : `${over}
-      ${leftOut.length ? `<div class="card st-left"><div class="row click" data-act="left-out" style="padding:0"><div class="main"><div class="muted small">${tr('不参与分类统计的部分', 'Not in category stats')} ${state.openLeftOut ? '▴' : '▾'}</div>
-        <div class="small amber">${tr('可报销支出', 'Reimbursable')} ${money(totals.reimbursable)} · ${tr('报销收入', 'Reimbursed')} ${money(totals.reimbursed)}</div><div class="small muted">${tr('退款', 'Refunds')} ${money(totals.refund)}${totals.excluded ? ` · ${tr('不计', 'Excluded')} ` + money(totals.excluded) : ''}</div></div></div>
-        ${state.openLeftOut ? rowsOf(leftOut, L) : ''}</div>` : ''}
+      ${leftOut.length ? `<div class="card st-left"><div class="row click" data-act="left-out" aria-expanded="${!!state.openLeftOut}" style="padding:0"><div class="main"><div class="muted small">${tr('不参与分类统计的部分', 'Not in category stats')}</div>
+        <div class="small amber">${tr('可报销支出', 'Reimbursable')} ${money(totals.reimbursable)} · ${tr('报销收入', 'Reimbursed')} ${money(totals.reimbursed)}</div><div class="small muted">${tr('退款', 'Refunds')} ${money(totals.refund)}${totals.excluded ? ` · ${tr('不计', 'Excluded')} ` + money(totals.excluded) : ''}</div></div>${stGo(state.openLeftOut)}</div>
+        ${state.openLeftOut ? stList(leftOut, L) : ''}</div>` : ''}
       ${total === 0 ? noData : state.period === 'a' ? '' : trendChart(shown, L, 'var(--primary)', grow)}`;
   } else if (state.section === 'category') {
     const groups = new Map();
@@ -509,10 +517,12 @@ function statsView2() {
       const subs = new Map();
       for (const t of g.items) { if (!subs.has(t.categoryId)) subs.set(t.categoryId, []); subs.get(t.categoryId).push(t); }
       const hasSubs = [...subs.keys()].some((id) => state.data.category.get(id)?.parentId);
-      const inner = !open ? '' : !hasSubs ? `<div class="indent">${rowsOf(g.items, L)}</div>` : [...subs.entries()].map(([id, l]) => [id, l, sum(l, (t) => L.net(t))]).sort((a, b) => b[2] - a[2]).map(([id, l, c]) => {
-        const leaf = state.data.category.get(id), o = state.openSub === id;
-        return `<div class="row click indent" data-act="open-sub" data-v="${id}">${iconTile(leaf?.icon ?? g.top?.icon ?? 'tag', 'sm')}<div class="main muted">${leaf && leaf.parentId ? h(cn(leaf)) : tr('（未细分）', '(no subcategory)')} · ${nTx(l.length)} ${o ? '▴' : '▾'}</div><div class="num muted">${money(c)}</div></div>${o ? `<div class="indent2">${rowsOf(l, L)}</div>` : ''}`;
-      }).join('');
+      // 有子分类才列出来；点一个只看它的条目，再点一下看整个分类
+      const chips = !hasSubs ? '' : `<div class="st-subs">${[...subs.entries()].map(([id, l]) => [id, sum(l, (t) => L.net(t))]).sort((a, b) => b[1] - a[1]).map(([id, c]) => {
+        const leaf = state.data.category.get(id), on = open && state.openSub === id;
+        return `<button class="st-sub${on ? ' on' : ''}" data-act="open-sub" data-c="${key}" data-v="${id}" aria-pressed="${on}">${leaf?.parentId ? h(cn(leaf)) : tr('未细分', 'General')} <b class="num">${money(c)}</b></button>`;
+      }).join('')}</div>`;
+      const inner = chips + (open ? stList((state.openSub != null && subs.get(state.openSub)) || g.items, L) : '');
       // 和上期比：支出多了红、少了绿；收入反过来；涨十倍以上写"×倍数"
       let change = '';
       if (state.period !== 'a') {
@@ -523,8 +533,8 @@ function statsView2() {
       }
       // 排名：前三名实心圆，其余淡色数字；占比条以最多的那一类为满
       const badge = rank < 3 ? `<b style="background:color-mix(in srgb, ${def.c} ${90 - rank * 20}%, transparent)">${rank + 1}</b>` : rank + 1;
-      return `<div class="row click crow" data-act="open-top" data-v="${key}"><span class="rank">${badge}</span>${iconTile(g.top?.icon ?? 'tag')}
-        <div class="main"><div class="line1"><span class="title">${h(cn(g.top))} <span class="tri">${open ? '▴' : '▾'}</span></span><span class="num">${money(g.cents)}</span></div>
+      return `<div class="row click crow" data-act="open-top" data-v="${key}" role="button" aria-expanded="${open}"><span class="rank">${badge}</span>${iconTile(g.top?.icon ?? 'tag')}
+        <div class="main"><div class="line1"><span class="title">${h(cn(g.top))}</span><span class="num">${money(g.cents)}</span>${stGo(open)}</div>
           <div class="bar thin" style="background:color-mix(in srgb, ${def.c} 12%, transparent)"><i${pgGx(grow)} style="width:${Math.max(1, g.cents * 100 / first).toFixed(1)}%;background:linear-gradient(90deg, color-mix(in srgb, ${def.c} 60%, transparent), ${def.c})"></i></div>
           <div class="line2"><span>${total > 0 ? Math.round(g.cents * 100 / total) : 0}% · ${nTx(g.items.length)}</span>${change}</div></div></div>${inner}`;
     }).join('');
@@ -540,7 +550,7 @@ function statsView2() {
       // 有 tags.js 的标签详情页就点进去（同手机端），没有就在这里展开
       const logo = typeof tagLogo === 'function' ? tagLogo(tag, 38) : `<span class="tile" style="background:${stTagColor(tag)};font-size:${fs}px">${h(ini)}</span>`;
       return `<div class="row click st-tag" data-act="st-tag" data-v="${h(tag)}">${logo}
-        <div class="main"><div class="title">${h(tag)} <span class="tri">${hasTagPage() ? '' : o ? '▴' : '▾'}</span></div><div class="sub">${dayISO(Math.min(...l.map((t) => t.date)))} – ${dayISO(Math.max(...l.map((t) => t.date)))} · ${nTx(l.length)}</div></div><div class="num">${money(c)}</div></div>${o && !hasTagPage() ? `<div class="indent">${rowsOf(l, L)}</div>` : ''}`;
+        <div class="main"><div class="title">${h(tag)}</div><div class="sub">${dayISO(Math.min(...l.map((t) => t.date)))} – ${dayISO(Math.max(...l.map((t) => t.date)))} · ${nTx(l.length)}</div></div><div class="num">${money(c)}</div>${stGo(o && !hasTagPage())}</div>${o && !hasTagPage() ? stList(l, L) : ''}`;
     }).join('');
     const slices = list.map(([tag, , c]) => ({ label: stTagInitials(tag), name: tag, color: stTagColor(tag), cents: c, act: 'st-tag', v: tag }));
     main = list.length ? `<div class="card st-dcard">${donutChart(slices, tr('带标签的合计', 'Tagged total'), sum(list, (x) => x[2]), grow)}</div><div class="card st-rank">${rows}</div>`
@@ -956,13 +966,14 @@ async function moreAction(act, v, el) {
     case 'close-view-btn': viewBack(); break;
     case 'view-delete': if (!await pgConfirm(tr('确定删除该笔账单？', 'Delete this entry?'), { ok: tr('删除', 'Delete'), danger: true })) return true;
       if (typeof edRemove === 'function') { const t = state.data.tx.get(state.view); viewBack(); await edRemove(t); return true; } try { await deleteRecord('tx', state.view); viewBack(); } catch (e) { state.error = e.message; } break;
-    case 'period': state.period = v; break;
-    case 'section': state.section = v; state.openTop = null; state.openSub = null; state.openTag = null; break;
+    case 'period': state.period = v; state.stMore = null; break;
+    case 'section': state.section = v; state.stMore = null; state.openTop = null; state.openSub = null; state.openTag = null; break;
     case 'chart': state.line = v === '1'; break;
-    case 'open-sub': toggle('openSub', Number(v)); break;
+    case 'open-sub': { const k = Number(v), c = Number(el.dataset.c), same = state.openTop === c && state.openSub === k; state.openTop = c; state.openSub = same ? null : k; state.stMore = null; break; }
+    case 'st-more': state.stMore = (state.stMore ?? ST_PAGE) + 200; break;
     case 'open-tag': toggle('openTag', v); break;
     case 'st-tag': if (hasTagPage()) { openTagDetail(v); break; } toggle('openTag', v); break;
-    case 'left-out': state.openLeftOut = !state.openLeftOut; break;
+    case 'left-out': state.stMore = null; state.openLeftOut = !state.openLeftOut; break;
     case 'cal-day': state.calDay = Number(v); break;
     case 'subsidy-range': state.subsidyAll = v === '1'; state.openKey = null; break;
     case 'subsidy-link': {

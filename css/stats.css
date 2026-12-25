@@ -77,6 +77,15 @@ html:not(.ap-solid):not(.line-icons) .pg .tile:not(:has(img))::before { content:
 .st-rank .crow .title, .st-rank .st-tag .title { font-size: 16px; }
 .st-rank .crow .line1 .num, .st-rank .st-tag > .num { font-size: 16px; }
 .st-tag .tile { width: 38px; height: 38px; border-radius: 12px; }
+/* 展开方式和旅行账本的统计一样：行末「›」展开后朝下，子分类是一排小按钮，条目在浅色框里 */
+.st-go { flex: none; display: inline-block; font-size: 20px; line-height: 16px; font-weight: 400; color: var(--muted); transition: transform .15s; }
+.st-go.open { transform: rotate(90deg); color: var(--primary); }
+.st-subs { display: flex; flex-wrap: wrap; gap: 6px; margin: 1px 0 5px 76px; }
+.st-sub { padding: 3px 10px; border: 1px solid var(--stroke); border-radius: 999px; background: linear-gradient(180deg, var(--shine2), transparent 60%), var(--card); box-shadow: var(--opt-shadow); color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.st-sub b { color: var(--text); font-size: 12px; font-weight: 600; }
+.st-sub.on { background: color-mix(in srgb, var(--primary) 16%, transparent); border-color: color-mix(in srgb, var(--primary) 60%, transparent); color: var(--primary); } .st-sub.on b { color: var(--primary); }
+.st-list { margin: 2px 0 6px; padding: 2px 12px; border-radius: 14px; border: 1px solid var(--opt-line); background: color-mix(in srgb, var(--primary) 5%, transparent); }
+.st-more { display: block; margin: 6px auto; color: var(--primary); }
 
 /* ---------------------------------------------------------------- 资产 */
 .as-cols { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }

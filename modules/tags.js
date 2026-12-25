@@ -147,7 +147,7 @@ function tagDetailView() {
   const pending = sum(claims.filter((t) => t.reimburse === 1), (t) => t.amountCents);
   const claimed = sum(claims, (t) => t.amountCents), done = claimed - pending;
   const paidBack = every.filter((t) => t.kind === KIND.INCOME && L.isReimburse(t));
-  const list = (l) => `<div class="tg-list">${[...l].sort(byNewest).map((t) => txRow(t, L, true)).join('')}</div>`;
+  const list = (l) => `<div class="tg-list st-list">${[...l].sort(byNewest).map((t) => txRow(t, L, true)).join('')}</div>`;
 
   const fig = (cents, label, cls) => `<div><div class="num ${cls}">${money(cents)}</div><div class="muted tg-flbl">${label}</div></div>`;
   const head = `<div class="card tg-head"><div class="tg-hrow">${tagLogo(tag, 44)}<div><div class="muted tg-hlbl">${income ? tr('收入', 'Income') : tr('自付支出', 'Own spending')}</div><div class="num tg-total">${money(total)}</div></div></div>
@@ -157,11 +157,11 @@ function tagDetailView() {
   const rows = byCat.length ? `<div class="card tg-cats">${byCat.map((g) => {
     const open = state.tgCat === g.key, pct = total > 0 ? Math.round(g.cents * 100 / total) : 0;
     return `<div class="row click tg-crow" data-act="tg-cat" data-v="${g.key}">${iconTile(g.top?.icon ?? 'tag')}
-      <div class="main"><div class="title">${h(catName(g.top) ?? tr('未分类', 'Uncategorized'))} <span class="tri">${open ? '▴' : '▾'}</span></div><div class="sub">${pct}% · ${tr(`${g.items.length} 笔`, String(g.items.length))}</div></div>
-      <div class="num">${money(g.cents)}</div></div>${open ? list(g.items) : ''}`;
+      <div class="main"><div class="title">${h(catName(g.top) ?? tr('未分类', 'Uncategorized'))}</div><div class="sub">${pct}% · ${tr(`${g.items.length} 笔`, String(g.items.length))}</div></div>
+      <div class="num">${money(g.cents)}</div>${stGo(open)}</div>${open ? list(g.items) : ''}`;
   }).join('')}</div>` : '';
-  const claimCard = claims.length || paidBack.length ? `<div class="card tg-cats"><div class="row click tg-chead" data-act="tg-claims"><div class="main title">${tr(`报销账单 · ${claims.length + paidBack.length} 笔`, `Claims · ${claims.length + paidBack.length}`)} <span class="tri">${state.tgClaims ? '▴' : '▾'}</span></div></div>
-    ${state.tgClaims ? `<div class="tg-list">${[...claims, ...paidBack].sort((a, b) => b.date - a.date || b.id - a.id).map((t) => txRow(t, L, true)).join('')}</div>` : ''}</div>` : '';
+  const claimCard = claims.length || paidBack.length ? `<div class="card tg-cats"><div class="row click tg-chead" data-act="tg-claims"><div class="main title">${tr(`报销账单 · ${claims.length + paidBack.length} 笔`, `Claims · ${claims.length + paidBack.length}`)}</div>${stGo(state.tgClaims)}</div>
+    ${state.tgClaims ? `<div class="tg-list st-list">${[...claims, ...paidBack].sort((a, b) => b.date - a.date || b.id - a.id).map((t) => txRow(t, L, true)).join('')}</div>` : ''}</div>` : '';
   return `${bar}<div class="grid tg-detail">${head}${donut}${rows}${claimCard}</div>`;
 }
 
