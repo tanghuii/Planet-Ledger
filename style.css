@@ -373,6 +373,9 @@ select.mini { width: auto; padding: 4px 8px; font-size: 12px; border-radius: 999
 .bar.ln-bar { height: 5px; margin: 4px 10px 3px 0; background: color-mix(in srgb, var(--income) 14%, transparent); }
 .bar.ln-bar i { background: linear-gradient(90deg, color-mix(in srgb, var(--income) 60%, transparent), var(--income)); }
 .ln-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.ln-ed { display: grid; gap: 6px; }
+.ln-ed .seg button { padding-left: 4px; padding-right: 4px; }
+.ln-after { font-weight: 600; }
 .ln-due { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ln-due input { width: auto; padding: 5px 10px; }
 .ln-done { justify-self: start; color: var(--muted); }

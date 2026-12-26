@@ -5,7 +5,7 @@
 'use strict';
 
 const LOAN = {
-  side: 1, open: null, loose: false, showDone: false,
+  side: 1, open: null, loose: false, showDone: false, check: false, fixing: false,
   /** 正在记的那一笔：{ person, repay }；person 为空表示新的人。 */
   add: null,
   /** 正在归属的那笔账单 id。 */
@@ -25,6 +25,102 @@ async function ensureLoanAccount() {
   const a = { id: newId(), name: '借款', type: 0, initialCents: 0, sortOrder: state.data.account.size, currency: '', archived: false, checkedAt: 0 };
   await saveRecord('account', a);
   return a;
+}
+// ---------------------------------------------------------------- 方向和汇率（和手机端 LoanRules.kt 一样）
+// 四种往来：1 借出、2 收到还款、3 借入、4 我还款。1、4 是钱转进借款账户，2、3 是从借款账户转出。
+const LOAN_ROLES = () => [[3, tr('借入', 'Borrow')], [4, tr('我还款', 'I repay')], [1, tr('借出', 'Lend')], [2, tr('收到还款', 'Repaid')]];
+const loanCur = (acc) => (acc ? acctCur(acc) : HOME);
+/** 用某一天的汇率表折算；没有汇率返回 null。 */
+function loanConvert(cents, from, to, table) {
+  if (from === to) return cents;
+  const a = from === 'EUR' ? 1 : table?.[from], b = to === 'EUR' ? 1 : table?.[to];
+  return a && b ? Math.round(cents * b / a) : null;
+}
+/** 这笔转账在借款账户里是不是还按最新汇率折算（余额会跟着汇率变）。 */
+function loanFloating(t, acc) {
+  const L = loanCur(acc);
+  if (!acc || L === HOME || t.kind !== KIND.TRANSFER || (t.accountId !== acc.id && t.toAccountId !== acc.id)) return false;
+  if (t.currency === L && t.origCents > 0) return false;
+  return t.accountId === acc.id || !(t.toCents > 0);
+}
+/** 把借款账户那一头的金额按给定的汇率定下来，返回新的账单；不用改或没有汇率时原样返回。 */
+function loanFreeze(t, acc, table) {
+  if (!loanFloating(t, acc)) return t;
+  const L = loanCur(acc), foreign = t.currency && t.origCents > 0, src = foreign ? t.currency : HOME, amount = foreign ? t.origCents : t.amountCents;
+  const c = loanConvert(amount, src, L, table);
+  if (!(c > 0)) return t;
+  if (t.toAccountId === acc.id) return { ...t, toCents: c };
+  // 从借款账户转出：账单改用借款账户的币种，对方账户实际收到的记在 toCents
+  const to = state.data.account.get(t.toAccountId), T = to ? acctCur(to) : HOME, next = { ...t, currency: L, origCents: c };
+  if (T !== L && !(t.toCents > 0)) { const r = T === HOME ? t.amountCents : loanConvert(amount, src, T, table); if (r > 0) next.toCents = r; }
+  return next;
+}
+/** 某一天的汇率表；今天用最新的，过去的日期联网取，取不到返回 null。 */
+async function loanRates(day) {
+  if (day >= today()) return Object.keys(fx.rates).length ? fx.rates : null;
+  const iso = dayISO(day), saved = store.get('hl.ratesOn', {})[iso];
+  if (saved) return saved;
+  try { return (await (await fetch(`https://api.frankfurter.dev/v1/${iso}?base=EUR`)).json()).rates ?? null; } catch { return null; }
+}
+/** 方向可疑的：直接记成收入的（借到钱会变成别人多欠您），或者分类是借还款的支出。确认过的不再列。 */
+const loanOkIds = () => { const v = store.get('hl.loanOk', []); return Array.isArray(v) ? v : []; };
+function loanSuspect(t, acc) {
+  if (!acc || t.accountId !== acc.id || t.kind === KIND.TRANSFER || /^余额核对|余额变更/.test(t.note ?? '')) return false;
+  if (t.kind === KIND.INCOME) return true;
+  const c = state.data.category.get(t.categoryId), p = c?.parentId ? state.data.category.get(c.parentId) : null;
+  return [c, p].some((x) => /借|还款|loan|debt/i.test(x?.name ?? ''));
+}
+/** 一句话说清余额：别人欠您多少，还是您欠别人多少。 */
+const loanSay = (cents, cur) => (cents > 0 ? tr(`别人共欠您 ${money(cents, cur)}`, `You are owed ${money(cents, cur)}`) : cents < 0 ? tr(`您共欠别人 ${money(-cents, cur)}`, `You owe ${money(-cents, cur)}`) : tr('已两清', 'All settled'));
+
+// ---- 记账页里选了借款账户时：四个按钮定方向，下面写出保存后的结果
+/** 正在记的这笔碰到借款账户没有；碰到就返回那个账户。 */
+function loanInEditor(e) {
+  const acc = loanAccount();
+  return acc && (e.accountId === acc.id || (e.kind === KIND.TRANSFER && edTo(e)?.id === acc.id)) ? acc : null;
+}
+function loanEditorLine(e, acc) {
+  const cur = loanCur(acc), before = balanceOf(acc, allTxs().filter((t) => t.id !== e.id)), c = edCheck(e);
+  if (c.cents == null || c.home == null) return { before, text: tr('目前：', 'Now: ') + loanSay(before, cur) };
+  const foreign = c.cur !== HOME, recv = edRecv(e);
+  const t = loanFreeze({ kind: e.kind, accountId: e.accountId, toAccountId: e.kind === KIND.TRANSFER ? edTo(e)?.id ?? 0 : 0, amountCents: recv?.cents > 0 && recv.cur === HOME ? recv.cents : c.home,
+    currency: foreign ? c.cur : '', origCents: foreign ? c.cents : 0, toCents: recv?.cents > 0 ? recv.cents : 0 }, acc, edRatesOn(e.date));
+  return { before, text: tr('保存后：', 'After saving: ') + loanSay(before + effect(acc, t), cur) };
+}
+/** 现在是哪一种：选过的按选的；没选过的按方向和之前的余额判断。直接记收入、支出时不算任何一种。 */
+function loanRole(e, acc, before) {
+  if (e.kind !== KIND.TRANSFER) return 0;
+  const into = e.accountId !== acc.id;
+  if (e.loanSide === 1) return into ? 1 : 2;
+  if (e.loanSide === 2) return into ? 4 : 3;
+  return into ? (before < 0 ? 4 : 1) : (before > 0 ? 2 : 3);
+}
+function loanEditorBox(e) {
+  const acc = loanInEditor(e);
+  if (!acc) return '';
+  const { before, text } = loanEditorLine(e, acc), role = loanRole(e, acc, before);
+  const tip = e.kind === KIND.INCOME ? tr('记成收入等于别人多欠您；借到钱请选「借入」', 'Income here means others owe you more. If you borrowed, choose Borrow.')
+    : e.kind === KIND.EXPENSE ? tr('记成支出等于对方替您付款', 'An expense here means they paid for you.') : '';
+  return `<div class="ed-box ln-ed"><div class="seg">${LOAN_ROLES().map(([k, label]) => `<button class="${k === role ? 'on' : ''}" data-act="ed-loan" data-v="${k}">${label}</button>`).join('')}</div>
+    ${tip ? `<div class="small ${e.kind === KIND.INCOME ? 'amber' : 'muted'}">${tip}</div>` : ''}<div class="small ln-after">${text}</div></div>`;
+}
+/** 改金额时不整页重画，只换这一行。 */
+function loanEditorPaint(e) {
+  const el = document.querySelector('.ln-after'), acc = el && loanInEditor(e);
+  if (acc) el.textContent = loanEditorLine(e, acc).text;
+}
+/** 点了四个按钮之一：改成和借款账户之间的转账，方向由软件定；另一头沿用原来选的账户，金额和币种不动。 */
+function loanPickRole(e, role) {
+  const acc = loanAccount();
+  if (!acc) return;
+  const cur = edCur(e), accs = edAccounts().filter((a) => a.id !== acc.id);
+  const wasTo = e.kind === KIND.TRANSFER ? edTo(e)?.id : 0, def = edDefaultAccount(accs);
+  const other = accs.find((a) => a.id === (e.accountId !== acc.id ? e.accountId : wasTo)) ?? accs.find((a) => a.id === def && acctCur(a) === cur) ?? accs.find((a) => acctCur(a) === cur) ?? accs.find((a) => a.id === def) ?? accs[0]; // 没选过另一头：先找币种相同的账户
+  if (!other) { notify(tr('需至少两个账户', 'Needs two accounts')); return; }
+  const into = role === 1 || role === 4;
+  if (!e._curPicked && (e._amount || !e._isNew)) { e._cur = cur; e._curPicked = true; }
+  e.kind = KIND.TRANSFER; e.accountId = into ? other.id : acc.id; e.toAccountId = into ? acc.id : other.id;
+  e.loanSide = role <= 2 ? 1 : 2; e.excluded = false; e.reimburse = 0; e._recv = ''; e._arc = null;
 }
 const loanDues = () => { const o = shared.get('loanDue', {}); return o && typeof o === 'object' ? o : {}; };
 const loanPeople = () => [...new Set(allTxs().map((t) => (t.loanPerson ?? '').trim()).filter(Boolean))];
@@ -52,7 +148,8 @@ function loanData() {
   const loans = [...groups.entries()].map(([p, l]) => loanOf(p, l.sort(byNewest), LOAN.side, acc))
     .sort((a, b) => (a.done - b.done) || b.last - a.last);
   const loose = inAccount.filter((t) => !t.loanSide || !(t.loanPerson ?? '').trim()).sort(byNewest);
-  return { acc, loans, loose };
+  const ok = new Set(loanOkIds()), suspects = inAccount.filter((t) => loanSuspect(t, acc) && !ok.has(t.id)).sort(byNewest), floating = inAccount.filter((t) => loanFloating(t, acc));
+  return { acc, loans, loose, suspects, floating };
 }
 
 /** 借款账户里的一笔：从我的钱包看，钱出去是 -，回来是 +。点开看详情、能改能删。 */
@@ -71,7 +168,7 @@ function loanAvatar(name) {
 }
 
 function loansView() {
-  const { acc, loans, loose } = loanData(), lend = LOAN.side === 1, dues = loanDues(), now = today();
+  const { acc, loans, loose, suspects, floating } = loanData(), cur = loanCur(acc), lend = LOAN.side === 1, dues = loanDues(), now = today();
   const current = LOAN.open != null ? loans.find((l) => l.person === LOAN.open) : null;
   let body;
   if (current) {
@@ -80,12 +177,17 @@ function loansView() {
     body = `<div class="cols"><div class="grid sticky"><div><button class="btn" data-act="loan-back">${tr('‹ 借款', '‹ Loans')}</button></div>
       <div class="card grid"><div class="row" style="padding:0">${loanAvatar(current.person)}<b style="font-size:18px;min-width:0;overflow:hidden;text-overflow:ellipsis">${h(current.person)}</b></div>
         <div><div class="muted small">${current.done ? tr('已还清', 'Paid off') : tr('剩余未还', 'Outstanding')}</div>
-          <div class="big ${current.done ? 'in' : 'amber'}">${money(Math.max(0, current.left))}</div>
-          <div class="muted small">${lend ? tr('借出', 'Lent') : tr('借入', 'Borrowed')} ${money(current.total)} · ${tr('已还', 'Repaid')} ${money(current.back)}</div></div>
+          <div class="big ${current.done ? 'in' : 'amber'}">${money(Math.max(0, current.left), cur)}</div>
+          <div class="muted small">${lend ? tr('借出', 'Lent') : tr('借入', 'Borrowed')} ${money(current.total, cur)} · ${tr('已还', 'Repaid')} ${money(current.back, cur)}</div></div>
         <div class="ln-btns"><button class="btn primary" data-act="loan-add" data-v="repay">${lend ? tr('＋ 收到还款', '＋ Repayment') : tr('＋ 我还了一笔', '＋ I repaid')}</button><button class="btn" data-act="loan-add" data-v="more">${lend ? tr('＋ 再借出', '＋ Lend more') : tr('＋ 再借入', '＋ Borrow more')}</button></div>
         <div class="ln-due">${due == null ? `<button class="btn link" style="padding:0" data-act="loan-due-add">${tr('＋ 到期日', '＋ Due date')}</button>`
           : `<span class="muted small">${tr('到期日', 'Due')}</span><input type="date" data-change="loan-due" value="${dayISO(due)}" aria-label="${tr('到期日', 'Due date')}">${!current.done && now > due ? `<span class="small out">${tr(`逾期 ${now - due} 天`, `${now - due} days overdue`)}</span>` : ''}<button class="btn link danger" data-act="loan-due-clear">${tr('清除', 'Clear')}</button>`}</div></div></div>
       <div class="card">${current.list.map((t) => loanTxRow(t, acc, LOAN.side)).join('')}</div></div>`;
+  } else if (LOAN.check && suspects.length) {
+    body = `<div class="grid" style="max-width:760px;width:100%;margin:0 auto"><div class="between"><button class="btn" data-act="loan-back">${tr('‹ 借款', '‹ Loans')}</button><span class="muted small">${tr('点击一笔，选择借入、还款或借出', 'Tap one to choose what it was')}</span></div>
+      <div class="card">${suspects.map((t) => { const x = effect(acc, t); return `<div class="row click" data-act="edit" data-v="${t.id}">${catTile(state.data.category.get(t.categoryId))}
+        <div class="main"><div class="title">${x > 0 ? tr('记为别人多欠您', 'Counted as owed to you') : tr('记为您多欠别人', 'Counted as you owing')}</div><div class="sub">${[dayISO(t.date), t.kind === KIND.INCOME ? tr('收入', 'Income') : tr('支出', 'Expense'), t.note].filter(Boolean).map(h).join(' · ')}</div></div>
+        <div class="right"><div class="num">${money(Math.abs(x), cur)}</div><button class="btn link small" style="padding:0" data-act="loan-ok" data-v="${t.id}">${tr('方向无误', 'It is right')}</button></div></div>`; }).join('')}</div></div>`;
   } else if (LOAN.loose && loose.length) {
     body = `<div class="grid" style="max-width:760px;width:100%;margin:0 auto"><div class="between"><button class="btn" data-act="loan-back">${tr('‹ 借款', '‹ Loans')}</button><span class="muted small">${tr('点击一笔，将其指定给某人', 'Tap one to assign it')}</span></div>
       <div class="card">${loose.map((t) => loanTxRow(t, acc, 0, "loan-assign")).join("")}</div></div>`;
@@ -98,24 +200,26 @@ function loansView() {
       ${pgArc(42, 42, r, p, '#fff', 9, grow)}</svg>
       <div><b class="num">${Math.round(p * 100)}%</b><div class="muted" style="font-size:10px">${tr('已还', 'repaid')}</div></div></div>`;
     const sumCard = `<div class="card cc" style="--cc:${lend ? '#1FA98A' : '#7B6CF6'}">
-      <div class="row" style="padding:0"><div class="main"><div class="muted small">${tr('剩余未还', 'Outstanding')}</div><div class="big">${money(Math.max(0, total - back))}</div><div class="muted small">${tr(`共 ${loans.length} 人`, `${loans.length} ${loans.length === 1 ? 'person' : 'people'}`)}</div></div>${ring}</div>
-      <div class="between" style="margin-top:10px">${[[lend ? tr('总借出', 'Total lent') : tr('总借入', 'Total borrowed'), total], [tr('已还', 'Repaid'), back], [tr('剩余', 'Left'), Math.max(0, total - back)]].map(([k, c]) => `<div><div class="muted small">${k}</div><div class="num">${money(c)}</div></div>`).join('')}</div>
+      <div class="row" style="padding:0"><div class="main"><div class="muted small">${tr('剩余未还', 'Outstanding')}</div><div class="big">${money(Math.max(0, total - back), cur)}</div><div class="muted small">${tr(`共 ${loans.length} 人`, `${loans.length} ${loans.length === 1 ? 'person' : 'people'}`)}</div></div>${ring}</div>
+      <div class="between" style="margin-top:10px">${[[lend ? tr('总借出', 'Total lent') : tr('总借入', 'Total borrowed'), total], [tr('已还', 'Repaid'), back], [tr('剩余', 'Left'), Math.max(0, total - back)]].map(([k, c]) => `<div><div class="muted small">${k}</div><div class="num">${money(c, cur)}</div></div>`).join('')}</div>
       <div style="margin-top:12px"><button class="pill" data-act="loan-add" data-v="new">${lend ? tr('＋ 借出', '＋ Lend') : tr('＋ 借入', '＋ Borrow')}</button></div></div>`;
     const looseCard = loose.length ? `<div class="card click" data-act="loan-loose"><div class="between"><div><b style="font-weight:500">${tr('未归属', 'Unassigned')}</b><div class="muted small">${tr(`${loose.length} 笔未指定对方`, `${loose.length} without a person`)}</div></div>
       <span class="num">${money(loose.reduce((s, t) => s + effect(acc, t), 0), acctCur(acc))}</span></div></div>` : '';
+    const checkCard = (suspects.length ? `<div class="card click" data-act="loan-check"><div class="between"><div><b style="font-weight:500">${tr('方向待确认', 'Check direction')}</b><div class="muted small">${tr(`${suspects.length} 笔直接记成了收入或支出`, `${suspects.length} recorded as income or expense`)}</div></div>${stGo(false)}</div></div>` : '')
+      + (floating.length ? `<div class="card"><div class="between"><div><b style="font-weight:500">${tr('汇率未固定', 'Rate not fixed')}</b><div class="muted small">${tr(`${floating.length} 笔随最新汇率变动`, `${floating.length} follow the latest rate`)}</div></div><button class="btn" data-act="loan-freeze" ${LOAN.fixing ? 'disabled' : ''}>${LOAN.fixing ? tr('处理中…', 'Working…') : tr('按当日汇率固定', 'Use that day’s rate')}</button></div></div>` : '');
     const active = loans.filter((l) => !l.done), settled = loans.filter((l) => l.done);
     const card = (l) => {
       const late = dues[l.person] != null ? now - dues[l.person] : 0;
-      const status = l.done ? `<div class="num muted" style="text-decoration:line-through">${money(l.total)}</div><div class="small in">${tr('已还清', 'Paid off')}</div>`
-        : `<div class="num">${money(l.left)}</div>${late > 0 ? `<div class="small out">${tr(`已逾期 ${late} 天`, `${late} days overdue`)}</div>` : `<div class="small muted">${dues[l.person] != null ? tr(dayISO(dues[l.person]) + ' 到期', 'Due ' + dayISO(dues[l.person])) : tr('剩余未还', 'Outstanding')}</div>`}`;
+      const status = l.done ? `<div class="num muted" style="text-decoration:line-through">${money(l.total, cur)}</div><div class="small in">${tr('已还清', 'Paid off')}</div>`
+        : `<div class="num">${money(l.left, cur)}</div>${late > 0 ? `<div class="small out">${tr(`已逾期 ${late} 天`, `${late} days overdue`)}</div>` : `<div class="small muted">${dues[l.person] != null ? tr(dayISO(dues[l.person]) + ' 到期', 'Due ' + dayISO(dues[l.person])) : tr('剩余未还', 'Outstanding')}</div>`}`;
       return `<div class="card click ln-card" data-act="loan-open" data-v="${h(l.person)}"><div class="row" style="padding:0">${loanAvatar(l.person)}
         <div class="main"><div class="title">${h(l.person)}</div>
           ${l.total > 0 ? `<div class="bar ln-bar"><i${pgGx(grow)} style="width:${(Math.min(1, l.back / l.total) * 100).toFixed(1)}%"></i></div>` : ''}
-          <div class="sub">${lend ? tr('借出', 'Lent') : tr('借入', 'Borrowed')} ${money(l.total)} · ${dayISO(l.last)}</div></div>
+          <div class="sub">${lend ? tr('借出', 'Lent') : tr('借入', 'Borrowed')} ${money(l.total, cur)} · ${dayISO(l.last)}</div></div>
         <div class="right">${status}</div></div></div>`;
     };
     body = `<div class="cols"><div class="grid sticky"><div class="card" style="padding:8px">${seg('loan-side', [[1, tr('借出', 'Lent')], [2, tr('借入', 'Borrowed')]], LOAN.side)}</div>${sumCard}</div>
-      <div class="grid">${looseCard}${!loans.length && !loose.length ? pgEmpty('piggy', tr('暂无借款，点击 ＋ 记一笔', 'No loans yet. Tap ＋ to add.')) : ''}
+      <div class="grid">${checkCard}${looseCard}${!loans.length && !loose.length ? pgEmpty('piggy', tr('暂无借款，点击 ＋ 记一笔', 'No loans yet. Tap ＋ to add.')) : ''}
         ${active.map(card).join('')}
         ${settled.length ? `<button class="btn link ln-done" data-act="loan-done">${tr(`已结清 ${settled.length} 人`, `Settled (${settled.length})`)} ${LOAN.showDone ? '▴' : '▾'}</button>` : ''}
         ${LOAN.showDone ? settled.map(card).join('') : ''}</div></div>`;
@@ -166,12 +270,14 @@ async function addLoan(person, side, repay, cents, account, date, note) {
   if (loan.id === account.id) return;
   const paying = (side === 1) !== repay;
   const cur = acctCur(account), foreign = cur !== HOME;
-  await saveRecord('tx', {
-    id: newId(), amountCents: foreign ? convert(cents, cur, HOME) ?? cents : cents, kind: KIND.TRANSFER, categoryId: 0,
+  // 按记账那天的汇率折算，取不到才用最新的；借款账户那一头的金额一并定下来，以后不跟着汇率变
+  const table = foreign || loanCur(loan) !== HOME ? await loanRates(date) ?? fx.rates : fx.rates;
+  await saveRecord('tx', loanFreeze({
+    id: newId(), amountCents: foreign ? loanConvert(cents, cur, HOME, table) ?? cents : cents, kind: KIND.TRANSFER, categoryId: 0,
     accountId: paying ? account.id : loan.id, toAccountId: paying ? loan.id : account.id, ledgerId: state.ledgerId, date, note: note.trim(), tags: '',
     reimburse: 0, createdAt: Date.now(), currency: foreign ? cur : '', origCents: foreign ? cents : 0, excluded: false, offsetOf: 0, offsetParts: '',
     project: '', fund: '', loanPerson: person.trim(), loanSide: side,
-  });
+  }, loan, table));
 }
 
 async function setLoanDue(person, day) {
@@ -201,7 +307,20 @@ MOD.actions.push(async (act, v) => {
   switch (act) {
     case 'loan-side': LOAN.side = Number(v); LOAN.open = null; break;
     case 'loan-open': LOAN.open = v; scrollTo(0, 0); break;
-    case 'loan-back': LOAN.open = null; LOAN.loose = false; break;
+    case 'loan-back': LOAN.open = null; LOAN.loose = false; LOAN.check = false; break;
+    case 'loan-check': LOAN.check = true; scrollTo(0, 0); break;
+    case 'loan-ok': store.set('hl.loanOk', [...new Set([...loanOkIds(), Number(v)])].slice(-500)); break;
+    case 'loan-freeze': {
+      const { acc, floating } = loanData();
+      if (LOAN.fixing || !acc || !floating.length) return true;
+      LOAN.fixing = true; render();
+      const days = [...new Set(floating.map((t) => t.date))], tables = new Map(await Promise.all(days.map(async (d) => [d, await loanRates(d)])));
+      let n = 0;
+      try { for (const t of floating) { const next = loanFreeze(t, acc, tables.get(t.date)); if (next !== t) { await saveRecord('tx', next); n++; } } } catch (e) { state.error = e.message; }
+      LOAN.fixing = false;
+      notify(n === floating.length ? tr(`已固定 ${n} 笔`, `${n} fixed`) : tr(`已固定 ${n} 笔，${floating.length - n} 笔未取到汇率`, `${n} fixed, ${floating.length - n} without a rate`));
+      break;
+    }
     case 'loan-loose': LOAN.loose = true; scrollTo(0, 0); break;
     case 'loan-done': LOAN.showDone = !LOAN.showDone; break;
     case 'loan-add':
@@ -224,7 +343,7 @@ MOD.actions.push(async (act, v) => {
       } catch (e) { LOAN.err = e.message; }
       break;
     }
-    case 'loan-assign': LOAN.assign = Number(v); LOAN.assignSide = LOAN.side; LOAN.err = ''; focus('ln-name'); break;
+    case 'loan-assign': LOAN.assign = Number(v); LOAN.assignSide = state.data.tx.get(Number(v))?.loanSide || LOAN.side; LOAN.err = ''; focus('ln-name'); break;
     case 'loan-assign-side': LOAN.assignSide = Number(v); { const keep = document.getElementById('ln-name')?.value ?? ''; render(); const el = document.getElementById('ln-name'); if (el) el.value = keep; } return true;
     case 'loan-assign-save': {
       const name = (document.getElementById('ln-name')?.value ?? '').trim(), t = state.data.tx.get(LOAN.assign);
@@ -257,4 +376,4 @@ document.addEventListener('keydown', (ev) => {
   document.querySelector('[data-act="loan-save"], [data-act="loan-assign-save"]')?.click();
 });
 // 从别的页进来时回到列表
-document.addEventListener('click', (ev) => { if (ev.target.closest?.('[data-act="tab"]')) { LOAN.open = null; LOAN.loose = false; LOAN.add = null; LOAN.assign = null; LOAN.err = ''; } }, true);
+document.addEventListener('click', (ev) => { if (ev.target.closest?.('[data-act="tab"]')) { LOAN.open = null; LOAN.loose = false; LOAN.check = false; LOAN.add = null; LOAN.assign = null; LOAN.err = ''; } }, true);

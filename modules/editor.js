@@ -198,8 +198,13 @@ function edRecv(e) {
   // 到账按转入账户记余额用的币种算（账户上设的币种，没设就是主货币；和 effect() 一致）
   const to = edTo(e), toCur = to ? acctCur(to) : HOME, cur = edCur(e);
   if (!to || toCur === cur) return null;
-  if (String(e._recv ?? '').trim()) return { cur: toCur, cents: parseCents(e._recv), user: true };
-  const cents = edCalc(e._amount), table = edRatesOn(e.date), a = edRate(cur, table), b = edRate(toCur, table);
+  const cents = edCalc(e._amount);
+  if (String(e._recv ?? '').trim()) {
+    // 到账还是原来存的那个数、转出金额却改了：到账按比例跟着变
+    const r = parseCents(e._recv), [was, from] = e._recvWas ?? [];
+    return { cur: toCur, cents: r === was && cents != null && from > 0 && cents !== from ? Math.round(r * cents / from) : r, user: true };
+  }
+  const table = edRatesOn(e.date), a = edRate(cur, table), b = edRate(toCur, table);
   return { cur: toCur, cents: cents != null && a && b ? Math.round(cents * a / b) : null, user: false, rate: a && b ? a / b : null };
 }
 /** 分类：选中的可能是子分类；换了收支类型后原来的不适用，退回这一类的第一个。 */
@@ -348,7 +353,7 @@ function edInit(e) {
   if (e._keep == null) e._keep = !e._isNew && edForeign(e);
   if (e._origKind == null) e._origKind = e._isNew ? -1 : e.kind;
   // 换钱的到账金额：存过的当作自己填的（不跟着汇率变）
-  if (e._recv == null) e._recv = e.toCents > 0 ? edInput(e.toCents) : '';
+  if (e._recv == null) { e._recv = e.toCents > 0 ? edInput(e.toCents) : ''; if (e.toCents > 0) e._recvWas = [e.toCents, edCalc(e._amount)]; }
 }
 
 /** 换了分类之后：选上代收 / 代收转回就默认不计入收支；从它们换成别的分类改回计入（同 App 记账页）。was：换之前的分类。 */
@@ -545,7 +550,7 @@ function editorView() {
     <div class="ed-head"><button class="ed-x" data-act="close" aria-label="${tr('关闭', 'Close')}">✕</button><b>${heading}</b>${e._isNew ? '' : `<button class="ed-x ed-del" data-act="delete" aria-label="${tr('删除', 'Delete')}">${edSvg('trash')}</button>`}${seg('e-kind', [[0, tr('支出', 'Out')], [1, tr('收入', 'In')], [2, tr('转账', 'Move')]], e.kind)}</div>
     ${edImportStrip(e)}${edAmountCard(e)}
     <div class="ed-scroll${e._arc ? ' arc' : ''}">
-      ${head}
+      ${typeof loanEditorBox === 'function' ? loanEditorBox(e) : ''}${head}
       <div class="ed-chips ed-grid3">${chips}</div>
       <div class="ed-chips ed-grid3 ed-noterow${lkChip ? ' two' : ''}"><label class="ed-note">${edSvg('pencil')}<textarea id="e-note" rows="${Math.min(4, String(e.note ?? '').split('\n').length)}" placeholder="${tr('备注', 'Note')}">${h(e.note)}</textarea></label>${lkChip}</div>
       ${extra}
@@ -697,7 +702,11 @@ function edPaintAmount() {
   document.querySelector('.ed-imp')?.classList.toggle('gone', !!e._amount);
   const sum = document.querySelector('.ed-offsum');
   if (sum) sum.innerHTML = edOffSum(e);
+  // 换钱的到账金额跟着输入变
+  const recv = document.querySelector('.ed-recv'), line = recv && edRecvLine(e);
+  if (line) recv.outerHTML = line;
   document.querySelector('.ed-key.save')?.classList.toggle('dim', !edCheck(e).ok);
+  if (typeof loanEditorPaint === 'function') loanEditorPaint(e);
 }
 
 /** 自带数字键盘按下一个键（规则和手机端一样：最多两位小数，开头的 0 会被替换）。 */
@@ -747,6 +756,8 @@ async function saveEditing(again = false) {
   // 换钱：记下实际到账多少（转入账户的币种）；到账的就是主货币时，折合主货币的金额也用它
   const recv = edRecv(e);
   if (recv?.cents > 0) { t.toCents = recv.cents; if (recv.cur === HOME) t.amountCents = recv.cents; } else delete t.toCents;
+  // 和借款账户之间的转账：借款账户那一头按当天汇率定下来（loans.js）；不再是和借款账户的往来就去掉借款方向
+  if (typeof loanFreeze === 'function') { const la = loanAccount(); if (la) Object.assign(t, loanFreeze(t, la, edRatesOn(e.date))); if (!loanInEditor(e) && !t.loanPerson) t.loanSide = 0; }
   t.excluded = !!e.excluded && !transfer;
   if (t.kind !== KIND.EXPENSE) t.reimburse = 0;
   // 抵扣（和手机端 build() 一样）：只抵扣一笔而且是全额时用 offsetOf；分摊时逐笔记在 offsetParts；
@@ -1486,6 +1497,7 @@ MOD.actions.push(async (act, v, el) => {
     // 再点一次已选中的子分类 = 取消，只记到一级分类
     case 'ed-sub': { const { top, leafId } = edCats(e); e.categoryId = leafId === Number(v) ? top.id : Number(v); e._arc = null; edCollect(e, leafId); break; }
     case 'ed-arc-x': e._arc = null; break;
+    case 'ed-loan': loanPickRole(e, Number(v)); break;
     // 打开标签面板时记下原来的标签：点"取消"就恢复
     case 'ed-pick': e._pick = v; e._q = ''; if (v === 'tags') e._tagsWas = e.tags ?? ''; break;
     case 'ed-tags-cancel': e.tags = e._tagsWas ?? e.tags; e._pick = null; break;
