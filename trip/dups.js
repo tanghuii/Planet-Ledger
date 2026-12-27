@@ -24,7 +24,8 @@ async function dupItems(t, mid, home) {
     if (x.kind !== 'pay' || (x.payer !== mid && x.to !== mid)) continue;
     let c = 0;
     try { c = await toHome(x.cents, curOf(t, x), home, x.date); } catch { /* 同上 */ }
-    out.push({ x, role: 'pay', want: x.cents, cur: curOf(t, x), home: c });
+    const g = gotOf(t, x);
+    out.push({ x, role: 'pay', want: g.cents, cur: g.cur, home: c });
   }
   return out;
 }
@@ -182,7 +183,7 @@ function dupReject(t, d) {
 
 /** 合并选中的。已同步过的账单马上重新同步，去掉多记的那笔；没同步过的只关联并带上标签。 */
 async function mergeDups(t, mid, list, data) {
-  const me = C.session.user, done = new Set(t.linked?.[me] ?? []), pays = list.filter((d) => d.role === 'pay'), rest = list.filter((d) => d.role !== 'pay'), was = new Map();
+  const me = C.session.user, done = new Set(t.linked?.[me] ?? []), pays = list.filter((d) => d.role === 'pay'), rest = list.filter((d) => d.role !== 'pay'), was = new Map(), fresh = [];
   for (const d of rest) {
     const x = t.items.find((y) => y.id === d.iid);
     if (!x) continue;
@@ -190,14 +191,23 @@ async function mergeDups(t, mid, list, data) {
     const { tx, part, ...o } = x.own?.[me] ?? {};
     x.own = { ...(x.own ?? {}), [me]: { ...o, tx: d.tx.id, ...(d.role === 'share' ? { part: true } : {}) } };
   }
+  // 还款：进了（出自）哪个账户、实际多少，照行星记账里单独记的那笔
+  for (const { iid, tx } of pays) {
+    const x = t.items.find((y) => y.id === iid);
+    if (!x) continue;
+    was.set(x, x.own);
+    const o = x.own?.[me] ?? {}, g = tx.currency && tx.origCents > 0 ? { cur: tx.currency, cents: tx.origCents } : { cur: data.home, cents: tx.amountCents };
+    if (!o.acc && tx.accountId) x.own = { ...(x.own ?? {}), [me]: { ...o, acc: tx.accountId } };
+    if (!x.got && g.cur !== curOf(t, x)) { x.got = g; fresh.push(x); }
+  }
   try {
-    if (rest.some((d) => done.has(d.iid))) await pushToLedger(t, mid, await lastTo(t, mid, data), data, done);
+    if (pays.length || rest.some((d) => done.has(d.iid))) await pushToLedger(t, mid, await lastTo(t, mid, data), data, new Set([...done, ...pays.map((d) => d.iid)]));
     for (const d of rest) if (!done.has(d.iid)) await tagTx(d.tx.id, t);
     if (pays.length) {
       const rows = await txRows(pays.map((d) => d.tx.id));
       await putRows([...rows.values()].filter((r) => !r.deleted).map((r) => ({ user_id: me, kind: 'tx', id: Number(r.id), deleted: true, data: r.data })));
     }
-  } catch (e) { for (const [x, o] of was) { if (o) x.own = o; else delete x.own; } throw e; }
+  } catch (e) { for (const [x, o] of was) { if (o) x.own = o; else delete x.own; } for (const x of fresh) delete x.got; throw e; }
   for (const x of was.keys()) touch(t, x.id);
 }
 /** 上次同步用的账本、支付账户、结算账户：结算账户以已经记下的那些为准。 */

@@ -163,7 +163,7 @@ function tdFindFixes() {
 
 const TD_AI_DAYS = 7, TD_AI_GAP = 0.06, TD_AI_BACK = 365, TD_AI_MAX = 160, TD_AI_RULES = 80;
 /** 旅行账本同步过来的那些行：由旅行账本里的「关联账单」管，这里不碰。 */
-const tdGenerated = (t) => t.id >= 8e15 && /（(本人付款|旅行分摊|.* 付款(，结算时支付)?)）$/.test(String(t.note ?? ''));
+const tdGenerated = (t) => t.id >= 8e15 && /（(本人付款|旅行分摊|旅行结算|.* 付款(，结算时支付)?)）$/.test(String(t.note ?? ''));
 const tdSplitMates = (a, b) => a.splitOf > 0 && a.splitOf === b.splitOf;
 const tdNoteKey = (t) => String(t.note ?? '').toLowerCase().replace(/\s+/g, '');
 

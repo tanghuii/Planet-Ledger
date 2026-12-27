@@ -68,14 +68,16 @@ async function toHome(cents, cur, home, iso) {
 /** 记进行星记账时带的标签：旅行账本的名字（标签里不能有空格和 #）。 */
 const tagOf = (t) => String(t.name ?? '').replace(/[\s#]+/g, '');
 const withTag = (tags, tag) => [...new Set([...String(tags ?? '').split(' '), tag].filter(Boolean))].join(' ');
-const backId = (tid, iid) => linkId(tid, `${iid}|back`);
+const backId = (tid, iid) => linkId(tid, `${iid}|back`), payId = (tid, iid) => linkId(tid, `${iid}|pay`);
+/** 一笔旅行账目同步过去可能用到的编号：记账的、退还的、还款转入（转出）的。 */
+const madeIds = (tid, iid) => [linkId(tid, iid), backId(tid, iid), payId(tid, iid)];
 /**
  * 认出旅行账同步进行星记账的那些行（返回判断函数）。编号从 LINK_BASE 起的不一定都是：手机上后来新建的账单会接着最大的编号往上涨，
  * 所以要么编号正好是某笔旅行账单算出来的，要么（账本已经删了的）备注是同步时写的那种结尾。
  */
-const GEN_NOTE = /（(本人付款|旅行分摊|.* 付款(，结算时支付)?)）$/;
+const GEN_NOTE = /（(本人付款|旅行分摊|旅行结算|.* 付款(，结算时支付)?)）$/;
 function linkedTest() {
-  const me = C.session?.user, ids = new Set(S.trips.flatMap((t) => [...new Set([...t.items.map((x) => x.id), ...(t.linked?.[me] ?? [])])].flatMap((i) => [linkId(t.id, i), backId(t.id, i)])));
+  const me = C.session?.user, ids = new Set(S.trips.flatMap((t) => [...new Set([...t.items.map((x) => x.id), ...(t.linked?.[me] ?? [])])].flatMap((i) => madeIds(t.id, i))));
   return (r) => r.id >= LINK_BASE && (ids.has(r.id) || GEN_NOTE.test(r.note ?? ''));
 }
 
@@ -139,25 +141,46 @@ async function backCategory(data) {
  * 同步到行星记账（和 App 的 pushToLedger 同一套规则，改这里要两边一起改）：
  *   本人付的：全额记一笔支出（已经在行星记账里记过的就用那一笔），别人该还的部分记一笔「退还」收入，抵扣这笔支出；
  *   别人付的：本人分摊的部分记一笔支出，从结算账户出。
- * 结算账户的净变化 = 退还 − 应付 = 实际收到（付出）的结算款。每笔都带旅行账本名字的标签，重复同步只更新。
+ * 结算账户的净变化 = 退还 − 应付 = 实际收到（付出）的结算款。
+ *   还款时选了别的账户：在结算账户和那个账户之间记一笔转账，到账按实际支付的币种和金额；
+ *   还款就进结算账户、但付的是那个账户的币种（如用人民币还欧元）：退还和分摊按实际付的比例折成那个币种，余额正好是实收。
+ * 每笔都带旅行账本名字的标签，重复同步只更新。
  * only：只处理这些账单（合并重复时只重算已经同步过的，不顺带同步新的）。
  */
 async function pushToLedger(t, mid, to, data, only = null) {
   const me = C.session.user, home = data.home, tag = tagOf(t), mine = myItems(t, mid).filter((r) => !only || only.has(r.x.id)), before = t.linked?.[me] ?? [];
-  const iids = [...new Set([...exps(t).map((x) => x.id), ...before])];
-  const old = await txRows([...iids.flatMap((i) => [linkId(t.id, i), backId(t.id, i)]), ...mine.map((r) => ownTx(r.x, me, r.paid)).filter(Boolean)]);
+  const iids = [...new Set([...t.items.map((x) => x.id), ...before])];
+  const old = await txRows([...iids.flatMap((i) => madeIds(t.id, i)), ...mine.map((r) => ownTx(r.x, me, r.paid)).filter(Boolean)]);
   const alive = (id) => { const r = old.get(id); return r && !r.deleted ? r.data : null; };
-  const pays = t.items.filter((x) => x.kind === 'pay' && (x.payer === mid || x.to === mid)).map((x) => x.date).sort();
+  const myPays = t.items.filter((x) => x.kind === 'pay' && (x.payer === mid || x.to === mid)), pays = myPays.map((x) => x.date).sort();
   const rows = [], live = new Set(), put = (id, d) => { live.add(id); rows.push({ user_id: me, kind: 'tx', id, deleted: false, data: { ...d, id } }); };
+  const curA = new Map((data.accounts ?? []).map((a) => [a.id, a.currency || home])), sCurA = curA.get(to.settle) ?? home, each = eachMode(t);
+  const accOf = (x) => { const a = x.own?.[me]?.acc; return a && curA.has(a) ? a : to.settle; };
+  // 结算账户里每个结算币种的实付比例：[实付合计, 抵销合计]，以及已经分出去多少（逐笔累计取整，合计一分不差）
+  const real = {}, cum = {};
+  if (sCurA !== home) for (const x of myPays) {
+    const g = gotOf(t, x), sc = each ? curOf(t, x) : t.cur;
+    if (accOf(x) !== to.settle || g.cur !== sCurA || sc === sCurA) continue;
+    const r = real[sc] ??= [0, 0];
+    r[0] += g.cents; r[1] += each ? x.cents : inBase(t, x);
+  }
+  /** 结算账户进出 s（结算币种，进为正）：账单上写的 [币种, 原币金额]。 */
+  const inSettle = (sc, s) => {
+    const r = real[sc];
+    if (!r?.[1]) return sc !== home ? [sc, Math.abs(s)] : null;
+    const a = cum[sc] ?? 0, b = cum[sc] = a + s, at = (v) => Math.round(v * r[0] / r[1]);
+    return [sCurA, Math.abs(at(b) - at(a))];
+  };
   let backCat = 0;
+  const base0 = (keep, own) => ({
+    reimburse: 0, excluded: false, fund: '', ...keep, toAccountId: 0, tags: withTag(keep?.tags, tag), createdAt: keep?.createdAt ?? Date.now(),
+    ledgerId: keep?.ledgerId ?? to.ledger, project: own.proj || keep?.project || t.name, offsetOf: 0, offsetParts: '',
+  });
   for (const { x, paid } of mine) {
     const p = await homeParts(t, x, mid, home), own = x.own?.[me] ?? {}, id = linkId(t.id, x.id);
     // 记进行星记账的备注一律用中文（和 App 一样）：同一笔账两边都会同步，语言不同会来回改写
     const lang0 = LANG; LANG = 'zh'; const label = x.title || labelOf(x); LANG = lang0;
-    const base = (keep) => ({
-      reimburse: 0, excluded: false, fund: '', ...keep, toAccountId: 0, tags: withTag(keep?.tags, tag), createdAt: keep?.createdAt ?? Date.now(),
-      ledgerId: keep?.ledgerId ?? to.ledger, project: own.proj || keep?.project || t.name, offsetOf: 0, offsetParts: '',
-    });
+    const base = (keep) => base0(keep, own);
     // 关联的账单云端还没有（手机上记的，还没同步上来）：先不记，不然会多出一笔
     const linked = ownTx(x, me, paid);
     if (linked && !old.has(linked)) throw new Error(tr(`「${label}」关联的账单尚未同步，请先同步行星记账。`, `The entry linked to "${label}" has not synced yet. Sync Planet Ledger first.`));
@@ -171,7 +194,7 @@ async function pushToLedger(t, mid, to, data, only = null) {
     if (!paid) {
       if (mainTx) { mark(); continue; }
       // 折算过币种的：账户按结算的币种扣；结算币种就是主货币时，留着原币金额给人看
-      const [cur, orig] = p.sCur !== home ? [p.sCur, p.sMine] : p.xc !== home ? [p.xc, p.raw] : ['', 0], keep = alive(id);
+      const [cur, orig] = inSettle(p.sCur, -p.sMine) ?? (p.xc !== home ? [p.xc, p.raw] : ['', 0]), keep = alive(id);
       put(id, { ...base(keep), kind: 0, amountCents: p.mine, categoryId: keep?.categoryId ?? pickCategory(data.cats, x.cat, x.sub), accountId: to.settle,
         date: epochDayOf(x.date), note: `${label}（${mname(t, x.payer)} 付款，结算时支付）`, currency: cur, origCents: orig });
       continue;
@@ -185,17 +208,36 @@ async function pushToLedger(t, mid, to, data, only = null) {
     }
     const back = p.total - p.mine;
     if (back <= 0) continue;
-    const bid = backId(t.id, x.id), keep = alive(bid), target = mainTx || id, f = p.sCur !== home;
+    const bid = backId(t.id, x.id), keep = alive(bid), target = mainTx || id, [cur, orig] = inSettle(p.sCur, p.sTotal - p.sMine) ?? ['', 0];
     backCat ||= keep?.categoryId ? 0 : await backCategory(data);
     put(bid, { ...base(keep), kind: 1, amountCents: back, categoryId: keep?.categoryId ?? backCat, accountId: to.settle, date: pays.length ? epochDayOf(pays.at(-1)) : keep?.date ?? epochDayOf(today()),
-      note: `${label}退还（旅行分摊）`, currency: f ? p.sCur : '', origCents: f ? p.sTotal - p.sMine : 0,
+      note: `${label}退还（旅行分摊）`, currency: cur, origCents: orig,
       offsetOf: target, offsetParts: back > main ? `${target}:${main}` : '' });
   }
-  const ours = new Set(iids.flatMap((i) => [linkId(t.id, i), backId(t.id, i)]));
+  // 还款进了（出自）别的账户：和结算账户之间记一笔转账
+  const moved = [];
+  for (const x of myPays) {
+    const acc = accOf(x);
+    if (acc === to.settle || (only && !only.has(x.id))) continue;
+    const sc = each ? curOf(t, x) : t.cur, s = each ? x.cents : inBase(t, x), g = gotOf(t, x), inn = x.to === mid, cA = curA.get(acc), id = payId(t.id, x.id), keep = alive(id);
+    if (!s) throw new Error(tr('汇率获取中，请稍后重试。', 'Rates are still loading. Try again shortly.'));
+    const h0 = sc === home ? s : curOf(t, x) === home ? x.cents : await toHome(s, sc, home, x.date);
+    // 那个账户实际进出多少（它自己的币种）
+    const land = g.cur === cA ? g.cents : sc === cA ? s : cA === home ? h0 : await toHome(g.cents, g.cur, cA, x.date);
+    const [cur, orig] = inSettle(sc, inn ? -s : s) ?? ['', 0];
+    const d = { ...base0(keep, {}), kind: 2, categoryId: 0, project: '', fund: '', date: epochDayOf(x.date) };
+    if (inn) put(id, { ...d, accountId: to.settle, toAccountId: acc, amountCents: h0, currency: cur, origCents: orig, toCents: cA === home && land === h0 ? 0 : land, note: `${mname(t, x.payer)} 还款（旅行结算）` });
+    else {
+      const amt = cA === home ? land : h0, into = cur === sCurA ? orig : sCurA === home && h0 !== amt ? h0 : 0;
+      put(id, { ...d, accountId: acc, toAccountId: to.settle, amountCents: amt, currency: cA !== home ? cA : g.cur !== home ? g.cur : '', origCents: cA !== home ? land : g.cur !== home ? g.cents : 0, toCents: into, note: `还款给 ${mname(t, x.to)}（旅行结算）` });
+    }
+    moved.push(x.id);
+  }
+  const ours = new Set(iids.flatMap((i) => madeIds(t.id, i)));
   let removed = 0;
   for (const [id, r] of old) if (ours.has(id) && !live.has(id) && !r.deleted) { rows.push({ user_id: me, kind: 'tx', id, deleted: true, data: {} }); removed++; }
   await putRows(rows);
-  t.linked = { ...(t.linked ?? {}), [me]: mine.map((r) => r.x.id) };
+  t.linked = { ...(t.linked ?? {}), [me]: [...mine.map((r) => r.x.id), ...moved] };
   touch(t);
   return { updated: mine.length, removed };
 }
@@ -248,13 +290,18 @@ async function linkLook(m) {
   if (!m.mid || !m.data) return;
   const mid = m.mid;
   m.dups = null; m.skip = new Set();
+  // 没同步过时，结算账户先用还款选的那个（收付最多的）；还没结清就避开它，免得没收到的钱也算进去
+  const sums = {};
+  for (const x of t.items) { const a = x.kind === 'pay' && (x.payer === mid || x.to === mid) && x.own?.[me]?.acc; if (a) sums[a] = (sums[a] ?? 0) + inBase(t, x); }
   let dups = [], last = 0;
+  const open = myOpen(t, mid).length > 0, top = open ? (sums[m.settle] ? m.account : 0) : +(Object.entries(sums).sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? 0);
   try {
     dups = await findDups(t, mid, m.data.home);
     const done = t.linked?.[me] ?? [];
     for (const r of done.length ? (await txRows(done.map((i) => backId(t.id, i)))).values() : []) if (!r.deleted) last = r.data.accountId;
   } catch (e) { if (S.m === m && m.mid === mid) { m.error = e.message; render(); } return; }
   if (S.m !== m || m.mid !== mid) return;
+  last ||= top;
   if (m.data.accounts.some((a) => a.id === last)) m.settle = last;
   m.dups = dups;
   render();
@@ -291,11 +338,13 @@ async function runLink(t, el) {
     toast(tr(`已同步 ${r.updated} 笔至行星记账${r.removed ? `，移除 ${r.removed} 笔` : ''}`, `Synced ${r.updated} to Planet Ledger${r.removed ? `, removed ${r.removed}` : ''}`));
   } catch (e) { el.disabled = false; el.textContent = tr('同步', 'Sync'); err(e.message); }
 }
-/** 记完还款后本人的账都清了：问一句要不要同步到行星记账。 */
-async function offerLink(t) {
-  const m = t.members.find(isMe);
-  if (!C.session || !m || !myItems(t, m.id).length || myOpen(t, m.id).length) return;
-  if (await ask({ title: tr('账已结清', 'All settled'), text: tr('是否将本人的收支同步到行星记账？', 'Sync your share to Planet Ledger?'), ok: tr('去同步', 'Sync'), cancel: tr('暂不', 'Not now') }) && trip() === t) openLink(t);
+/** 记完还款：本人的账都清了，或者这笔选了账户、以前同步过，就问一句要不要同步到行星记账。 */
+async function offerLink(t, x) {
+  const m = t.members.find(isMe), me = C.session?.user;
+  if (!me || !m || !myItems(t, m.id).length) return;
+  const open = myOpen(t, m.id).length > 0, mine = x && (x.payer === m.id || x.to === m.id) && (x.own?.[me]?.acc || t.linked?.[me]?.length);
+  if (open && !mine) return;
+  if (await ask({ title: open ? tr('还款已记录', 'Repayment recorded') : tr('账已结清', 'All settled'), text: tr('是否将本人的收支同步到行星记账？', 'Sync your share to Planet Ledger?'), ok: tr('去同步', 'Sync'), cancel: tr('暂不', 'Not now') }) && trip() === t) openLink(t);
 }
 
 // ---------------------------------------------------------------- 从行星记账传一笔过来（账单详情页、多选里的「记入旅行账本」，网址 ?m=push&tx=编号，几笔用逗号隔开）
@@ -315,7 +364,7 @@ const noteFor = (s) => String(s ?? '').replace(/\b[A-Z]{2}\d{2}[A-Z0-9]{10,30}\b
 function pushedItem(id) {
   const me = C.session.user;
   for (const t of S.trips) {
-    const x = t.items.find((y) => y.own?.[me]?.tx === id || (id >= LINK_BASE && (linkId(t.id, y.id) === id || backId(t.id, y.id) === id)));
+    const x = t.items.find((y) => y.own?.[me]?.tx === id || (id >= LINK_BASE && madeIds(t.id, y.id).includes(id)));
     if (x) return { t, x };
   }
   return null;

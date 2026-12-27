@@ -179,17 +179,19 @@ const usedCurs = (t) => [...new Set([t.cur, ...t.items.map((x) => curOf(t, x))])
 const eachMode = (t) => t.settle === 'each' && usedCurs(t).length > 1;
 const needRate = (t) => t.items.filter((x) => foreign(t, x) && !(x.rateBase === t.cur && x.rate > 0));
 function ledger(t, cur) {
-  const r = Object.fromEntries(t.members.map((m) => [m.id, { paid: 0, owe: 0, bal: 0 }]));
-  const g = (id) => (r[id] ??= { paid: 0, owe: 0, bal: 0 });
+  const r = Object.fromEntries(t.members.map((m) => [m.id, { paid: 0, owe: 0, bal: 0, sent: 0, recv: 0 }]));
+  const g = (id) => (r[id] ??= { paid: 0, owe: 0, bal: 0, sent: 0, recv: 0 });
   for (const x of t.items) {
     if (cur && curOf(t, x) !== cur) continue;
     const amt = cur ? x.cents : inBase(t, x);
-    if (x.kind === 'pay') { g(x.payer).bal += amt; g(x.to).bal -= amt; continue; }
+    if (x.kind === 'pay') { g(x.payer).bal += amt; g(x.payer).sent += amt; g(x.to).bal -= amt; g(x.to).recv += amt; continue; }
     g(x.payer).paid += amt; g(x.payer).bal += amt;
     for (const [id, c] of Object.entries(cur ? shares(x) : sharesBase(t, x))) { g(id).owe += c; g(id).bal -= c; }
   }
   return r;
 }
+/** 还款实际付的币种和金额（got）；没另外填就是抵销的那个数。 */
+const gotOf = (t, x) => x.got ?? { cur: curOf(t, x), cents: x.cents };
 async function ensureRates(t) {
   const todo = needRate(t);
   if (!todo.length || S.rating) return;
@@ -281,7 +283,7 @@ function billsView(t) {
 function billRow(t, x) {
   const ck = S.sel ? `<span class="ck ${S.sel.has(x.id) ? 'on' : ''}"></span>` : '';
   if (x.kind === 'pay') return `<div class="row click tx ${S.sel?.has(x.id) ? 'picked' : ''}" data-act="detail" data-id="${x.id}">${ck}<div class="tile" style="background:${PAY.c}">${svg(PAY.i)}</div>
-    <div class="main"><div class="title">${h(mname(t, x.payer))} → ${h(mname(t, x.to))}</div><div class="sub">${tr('还款', 'Repayment')}</div></div><div class="num muted">${money(x.cents, curOf(t, x))}</div></div>`;
+    <div class="main"><div class="title">${h(mname(t, x.payer))} → ${h(mname(t, x.to))}</div><div class="sub">${tr('还款', 'Repayment')}${x.got ? tr(` · 实付 ${money(x.got.cents, x.got.cur)}`, ` · paid ${money(x.got.cents, x.got.cur)}`) : ''}</div></div><div class="num muted">${money(x.cents, curOf(t, x))}</div></div>`;
   const c = catOf(x.cat), k = Object.values(shares(x)).filter((v) => v > 0).length, sub = subOf(x);
   const who = k === t.members.length ? tr('全员', 'everyone') : tr(`${k} 人`, nEn(k, 'person', 'people'));
   return `<div class="row click tx ${S.sel?.has(x.id) ? 'picked' : ''}" data-act="detail" data-id="${x.id}">${ck}<div class="tile" style="background:${colorOf(x)}">${svg(iconOf(x))}</div>
@@ -313,6 +315,7 @@ function detailForm(m) {
   const kv = (k, v) => `<div class="kv"><span class="muted">${k}</span><span>${v}</span></div>`;
   if (x.kind === 'pay') return `${head(tr('还款详情', 'Repayment details'))}
     <div class="dt-hero"><div class="tile" style="background:${PAY.c}">${svg(PAY.i)}</div><div class="big num">${money(x.cents, curOf(t, x))}</div></div>
+    ${x.got ? kv(tr('实际支付', 'Actually paid'), `<b class="num">${money(x.got.cents, x.got.cur)}</b>`) : ''}${payAcc(x) ? kv(tr('账户', 'Account'), h(payAcc(x))) : ''}
     ${kv(tr('还款人', 'From'), `${avatar(t, x.payer, 'sm')} ${h(mname(t, x.payer))}`)}${kv(tr('收款人', 'To'), `${avatar(t, x.to, 'sm')} ${h(mname(t, x.to))}`)}${kv(tr('日期', 'Date'), dayLabel(x.date))}
     <div class="acts"><button class="btn danger" data-act="del-one" data-id="${x.id}">${tr('删除', 'Delete')}</button><button class="btn primary" data-act="edit" data-id="${x.id}">${tr('编辑', 'Edit')}</button></div>`;
   const c = catOf(x.cat), sub = subOf(x), sh = shares(x), mine = t.members.find(isMe);
@@ -346,7 +349,7 @@ function settleSection(t, cur) {
   const bals = t.members.map((m) => {
     const r = L[m.id], v = r.bal, cls = v > 0 ? 'in' : v < 0 ? 'out' : 'muted';
     return `<div class="bal"><div class="between"><div class="row" style="padding:0">${avatar(t, m.id)}<div><div class="title">${h(m.name)}${meTag(m)}</div>
-      <div class="sub">${tr(`已付 ${money(r.paid, c)} · 应摊 ${money(r.owe, c)}`, `Paid ${money(r.paid, c)} · Share ${money(r.owe, c)}`)}</div></div></div>
+      <div class="sub">${tr(`已付 ${money(r.paid, c)} · 应摊 ${money(r.owe, c)}`, `Paid ${money(r.paid, c)} · Share ${money(r.owe, c)}`)}${r.sent ? tr(` · 已还 ${money(r.sent, c)}`, ` · Repaid ${money(r.sent, c)}`) : ''}${r.recv ? tr(` · 已收 ${money(r.recv, c)}`, ` · Received ${money(r.recv, c)}`) : ''}</div></div></div>
       <div class="right"><div class="num ${cls}">${money(v, c, true)}</div><div class="small muted">${v > 0 ? tr('应收', 'Gets back') : v < 0 ? tr('应付', 'Owes') : tr('已平', 'Settled')}</div></div></div>
       <div class="bar"><i style="width:${Math.abs(v) / max * 100}%;background:var(--${v >= 0 ? 'income' : 'expense'})"></i></div></div>`;
   }).join('');
@@ -357,6 +360,18 @@ function settleSection(t, cur) {
   return { P, html: `<div class="card"><div class="hd"><span>${tr('建议转账', 'Suggested transfers')}${tag}</span>${P.length ? `<span class="small muted">${tr(`共 ${P.length} 笔`, nEn(P.length, 'transfer'))}</span>` : ''}</div>${xs}</div>
     <div class="card"><div class="hd"><span>${tr('每人收支', 'Balances')}${tag}</span></div>${bals}</div>` };
 }
+/** 本人给这笔还款选的账户名（行星记账里的）。 */
+const payAcc = (x) => { const id = x.own?.[C.session?.user]?.acc; return (id && C.ledgerInfo?.accounts.find((a) => a.id === id)?.name) || ''; };
+/** 还款记录：点开可以改币种、金额、账户，或者删除。 */
+function payList(t) {
+  const xs = t.items.filter((x) => x.kind === 'pay').sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
+  if (!xs.length) return '';
+  if (C.session && !C.ledgerInfo && xs.some((x) => x.own?.[C.session.user]?.acc)) ledgerInfo().then(() => { if (!S.m && S.tab === 'settle') render(); }).catch(() => {});
+  return `<div class="card"><div class="hd"><span>${tr('还款记录', 'Repayments')}</span></div>${xs.map((x) => `<div class="row click pay-row" role="button" data-act="edit" data-id="${x.id}">
+    <div class="main"><div class="names">${avatar(t, x.payer, 'sm')}<span>${h(mname(t, x.payer))}</span><span class="arr">→</span>${avatar(t, x.to, 'sm')}<span>${h(mname(t, x.to))}</span></div>
+      <div class="sub">${[md(x.date), x.got ? tr(`实付 ${money(x.got.cents, x.got.cur)}`, `paid ${money(x.got.cents, x.got.cur)}`) : '', h(payAcc(x))].filter(Boolean).join(' · ')}</div></div>
+    <b class="num">${money(x.cents, curOf(t, x))}</b><span class="st-go">›</span></div>`).join('')}</div>`;
+}
 function settleView(t) {
   const each = eachMode(t), parts = each ? usedCurs(t).map((c) => settleSection(t, c)) : [settleSection(t)];
   const n = parts.reduce((a, p) => a + p.P.length, 0), multi = usedCurs(t).length > 1;
@@ -364,7 +379,7 @@ function settleView(t) {
     <button class="btn sm" data-act="settle-mode">${each ? tr('改为按主币种', 'Use main currency') : tr('改为分币种', 'Settle by currency')}</button></div></div>` : '';
   const acts = n ? `<div class="home-acts"><button class="btn" data-act="settle-copy">${tr('复制结算单', 'Copy summary')}</button><button class="btn primary" data-act="settle-all">${tr(`一键结清（${n} 笔）`, `Settle all (${n})`)}</button></div>` : '';
   const dup = C.session && exps(t).length ? `<button class="card click dup-bar" data-act="dup"><span class="tile sm" style="background:var(--primary)">${svg('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>')}</span><span class="txt">${tr('关联账单', 'Link entries')}</span>${dupWatch(t) ? `<small>${tr(`${dupWatch(t)} 笔可关联`, `${dupWatch(t)} to link`)}</small>` : ''}<span class="go">›</span></button>` : '';
-  return head1 + parts.map((p) => p.html).join('') + acts + dup;
+  return head1 + parts.map((p) => p.html).join('') + acts + payList(t) + dup;
 }
 
 /** 统计页展开后的一笔：日期、付款人、金额，点开看详情。 */
@@ -589,15 +604,20 @@ function hint(m) {
 }
 
 function payForm(m) {
-  const t = trip();
+  const t = trip(), me = t.members.find(isMe)?.id, inn = m.to === me, d = C.ledgerInfo, acc = d?.accounts.find((a) => a.id === m.own?.[C.session?.user]?.acc);
   const pick = (f, v) => `<div class="chips">${t.members.map((p) => `<button class="chip ${v === p.id ? 'on' : ''}" data-act="${f}" data-v="${p.id}">${avatar(t, p.id)}${h(p.name)}</button>`).join('')}</div>`;
-  return `${head(tr('还款', 'Repayment'))}
-    <div class="amt-in"><span>${h(sym(m.cur ?? t.cur))}</span><input data-f="amount" inputmode="decimal" value="${h(m.amount)}"></div>
-    <div><span class="lbl">${tr('还款人', 'From')}</span>${pick('payer', m.payer)}</div>
-    <div><span class="lbl">${tr('收款人', 'To')}</span>${pick('to', m.to)}</div>
+  const curs = [...new Set([m.sc, ...(d?.accounts ?? []).map((a) => a.currency || d.home), ...usedCurs(t), ...CURS])];
+  return `${head(m.id ? tr('编辑还款', 'Edit repayment') : tr('记录还款', 'Record repayment'))}
+    ${m.id ? '' : `<div class="xfer"><div class="names">${avatar(t, m.payer, 'sm')}<span>${h(mname(t, m.payer))}</span><span class="arr">→</span>${avatar(t, m.to, 'sm')}<span>${h(mname(t, m.to))}</span></div></div>`}
+    <div><span class="lbl">${tr('实际支付', 'Actually paid')}</span><div class="amt-in"><button class="cur-btn" data-act="cur-open" aria-label="${tr('选择币种', 'Choose currency')}">${h(sym(m.cur))}<small>${m.cur}▾</small></button><input data-f="amount" inputmode="decimal" placeholder="0.00" value="${h(m.amount)}"></div></div>
+    ${m.curOpen ? `<div class="chips cur-chips">${curs.map((c) => `<button class="chip plain ${m.cur === c ? 'on' : ''}" data-act="cur" data-v="${c}">${c} ${h(sym(c) !== c ? sym(c) : '')}</button>`).join('')}</div>` : ''}
+    ${m.cur !== m.sc ? `<div class="rate-row"><span>${tr('抵销', 'Settles')}</span><input data-f="clear" inputmode="decimal" value="${h(m.clear)}"><span>${m.sc}</span><span class="muted small" id="rate-hint">${payHint(m)}</span></div>` : ''}
+    ${m.id ? `<div><span class="lbl">${tr('还款人', 'From')}</span>${pick('payer', m.payer)}</div>
+    <div><span class="lbl">${tr('收款人', 'To')}</span>${pick('to', m.to)}</div>` : ''}
+    ${C.session && me && (inn || m.payer === me) ? `<div><span class="lbl">${inn ? tr('收款账户', 'Received in') : tr('付款账户', 'Paid from')}</span><div class="chips"><button class="chip lead ${acc ? 'on' : ''}" data-act="pay-acc">${acc ? accTile(acc) : tileOf('wallet')}<span>${acc ? h(acc.name) : tr('选择账户', 'Choose account')}</span></button></div></div>` : ''}
     <label class="f">${tr('日期', 'Date')}<input type="date" data-f="date" value="${h(m.date)}"></label>
     <div class="err" id="err"></div>
-    <div class="acts"><button class="btn danger" data-act="del">${tr('删除', 'Delete')}</button><button class="btn" data-act="close">${tr('取消', 'Cancel')}</button><button class="btn primary" data-act="save-pay">${tr('保存', 'Save')}</button></div>`;
+    <div class="acts">${m.id ? `<button class="btn danger" data-act="del">${tr('删除', 'Delete')}</button>` : ''}<button class="btn" data-act="close">${tr('取消', 'Cancel')}</button><button class="btn primary" data-act="save-pay">${tr('保存', 'Save')}</button></div>`;
 }
 
 function destTiles(m) {
@@ -807,7 +827,7 @@ function newTrip() {
 }
 function openExp(x) {
   const t = trip();
-  if (x?.kind === 'pay') { S.m = { type: 'pay', id: x.id, amount: (x.cents / 100).toFixed(2), payer: x.payer, to: x.to, date: x.date, cur: curOf(t, x) }; return; }
+  if (x?.kind === 'pay') return openPay(t, x);
   S.m = x
     ? { type: 'exp', id: x.id, amount: (x.cents / 100).toFixed(2), title: x.title, cat: x.cat, sub: x.sub ?? null, manualCat: true, cur: curOf(t, x), rate: x.rateBase === t.cur && x.rate ? String(x.rate) : '', rateManual: !!x.rateManual, own: x.own, payer: x.payer, date: x.date, mode: x.mode,
       parts: x.mode === 'eq' ? [...x.parts] : t.members.map((p) => p.id),
@@ -815,6 +835,39 @@ function openExp(x) {
     : { type: 'exp', amount: '', title: '', cat: 'food', sub: null, cur: usedCurs(t).includes(t.lastCur) ? t.lastCur : t.cur, rate: '', payer: t.members.find(isMe)?.id ?? t.members[0]?.id, date: today(), mode: 'eq', parts: t.members.map((p) => p.id), amt: {} };
   if (S.m.cur !== t.cur && !S.m.rate) fetchRate(S.m);
   if (C.session && !C.ledgerInfo) ledgerInfo().then(() => { if (S.m?.type === 'exp') render(); }).catch(() => {});
+}
+/** 记一笔还款（x 没有编号 = 新的）。sc、clear：抵销哪个币种的多少；cur、amount：实际付的。 */
+function openPay(t, x) {
+  const g = gotOf(t, x), two = (c) => (c / 100).toFixed(2);
+  const m = S.m = { type: 'pay', id: x.id, sc: curOf(t, x), clear: two(x.cents), cur: g.cur, amount: two(g.cents), typed: !!x.got, payer: x.payer, to: x.to, date: x.date, own: x.own };
+  if (C.session && !C.ledgerInfo) ledgerInfo().then(() => { if (S.m === m) render(); }).catch(() => {});
+}
+/** 换了币种、日期：按当天汇率重算实际支付（自己填过的不动）。 */
+async function payConvert(m) {
+  if (m.cur === m.sc) { if (!m.typed) m.amount = m.clear; m.rate = 0; return; }
+  const cur = m.cur, date = m.date || today();
+  let r = 0;
+  try { r = await rateOn(m.sc, cur, date); } catch (e) {}
+  if (S.m !== m || m.cur !== cur || (m.date || today()) !== date) return;
+  m.rate = r;
+  if (!m.typed) m.amount = r ? (Math.round(toCents(m.clear) * r) / 100).toFixed(2) : '';
+  const inp = app.querySelector('[data-f="amount"]'); if (inp && inp.value !== m.amount) inp.value = m.amount;
+  const hn = document.getElementById('rate-hint'); if (hn) hn.textContent = payHint(m);
+}
+const payHint = (m) => (m.rate ? `1 ${m.sc} ≈ ${+m.rate.toPrecision(5)} ${m.cur}` : '');
+function savePay() {
+  const t = trip(), m = S.m, got = toCents(m.amount), same = m.cur === m.sc, cents = same ? got : toCents(m.clear), me = t.members.find(isMe)?.id;
+  if (!got || !cents) return err(tr('请填写金额。', 'Please enter an amount.'));
+  if (m.payer === m.to) return err(tr('还款人与收款人不可相同。', 'From and To must be different people.'));
+  if (C.session && m.payer !== me && m.to !== me && m.own?.[C.session.user]?.acc) setOwn(m, { acc: null });
+  const old = t.items.find((x) => x.id === m.id), x = old ?? { id: uid(), kind: 'pay', ts: Date.now(), ...(m.sc !== t.cur ? { cur: m.sc } : {}) };
+  Object.assign(x, { cents, payer: m.payer, to: m.to, date: m.date || today() });
+  if (same) delete x.got; else x.got = { cur: m.cur, cents: got };
+  if (m.own) x.own = m.own; else delete x.own;
+  if (!old) t.items.push(x);
+  touch(t, x.id); S.m = null;
+  toast(tr(`已记录：${mname(t, x.payer)} 还款给 ${mname(t, x.to)} ${money(got, m.cur)}`, `Recorded: ${mname(t, x.payer)} paid ${mname(t, x.to)} ${money(got, m.cur)}`));
+  render(); offerLink(t, x);
 }
 function saveExp() {
   const t = trip(), m = S.m;
@@ -932,7 +985,7 @@ app.addEventListener('click', async (e) => {
       if (!m.id && !m.curTouched && cur && CURS.includes(cur)) m.cur = cur;
       break;
     }
-    case 'cur': m.cur = v; m.curOpen = false; m.rateManual = false; m.rate = ''; fetchRate(m); break;
+    case 'cur': if (m.type === 'pay' && m.cur === m.sc && toCents(m.amount)) m.clear = m.amount; m.cur = v; m.curOpen = false; if (m.type === 'pay') { m.typed = false; m.amount = ''; payConvert(m); break; } m.rateManual = false; m.rate = ''; fetchRate(m); break;
     case 'cat': if (m.cat !== v) { m.sub = null; m.cat = v; m.arc = v; } else m.arc = m.arc ? null : v; m.manualCat = true; break;
     case 'sub': m.sub = m.sub === v ? null : v; m.arc = null; m.manualCat = true; break;
     case 'arc-x': m.arc = null; break;
@@ -951,25 +1004,28 @@ app.addEventListener('click', async (e) => {
       }
       break;
     }
+    case 'pay-acc': {
+      let d;
+      try { d = await ledgerInfo(); } catch (x) { return toast(x.message); }
+      const v = await pick({ title: m.to === t.members.find(isMe)?.id ? tr('收款账户', 'Received in') : tr('付款账户', 'Paid from'), grid: true, cur: m.own?.[C.session.user]?.acc, items: d.accounts.map((x) => ({ v: x.id, label: h(x.name) + (x.currency ? ` <small class="muted">${h(x.currency)}</small>` : ''), lead: accTile(x) })) });
+      if (v === undefined || S.m !== m) return;
+      setOwn(m, { acc: v === '' ? null : Number(v) });
+      // 账户是别的币种：实际支付跟着换成那个币种
+      const c = v === '' ? '' : d.accounts.find((x) => x.id === Number(v))?.currency || d.home;
+      if (c && c !== m.cur && !m.typed) { m.cur = c; m.amount = ''; payConvert(m); }
+      break;
+    }
     case 'payer': m.payer = v; break;
     case 'to': m.to = v; break;
     case 'mode': m.mode = v; break;
     case 'part': m.parts = m.parts.includes(v) ? m.parts.filter((x) => x !== v) : [...m.parts, v]; break;
     case 'part-all': m.parts = m.parts.length === t.members.length ? [] : t.members.map((p) => p.id); break;
     case 'save-exp': return saveExp();
-    case 'save-pay': {
-      const c = toCents(m.amount);
-      if (!c) return err(tr('请填写金额。', 'Please enter an amount.'));
-      if (m.payer === m.to) return err(tr('还款人与收款人不可相同。', 'From and To must be different people.'));
-      Object.assign(t.items.find((x) => x.id === m.id), { cents: c, payer: m.payer, to: m.to, date: m.date || today() });
-      touch(t, m.id); S.m = null; break;
-    }
+    case 'save-pay': return savePay();
     case 'del': if (!await ask({ title: tr('删除这笔账单？', 'Delete this entry?'), text: tr('所有成员的账本将同步删除。', 'It is deleted for all members as well.'), ok: tr('删除', 'Delete'), danger: true })) return; t.items = t.items.filter((x) => x.id !== m.id); touch(t, m.id); S.m = null; break;
     case 'settle': {
       const c = el.dataset.c || undefined, x = plan(t, c)[+v];
-      const pid = uid();
-      t.items.push({ id: pid, kind: 'pay', payer: x.from, to: x.to, cents: x.cents, date: today(), ts: Date.now(), ...(c && c !== t.cur ? { cur: c } : {}) });
-      touch(t, pid); toast(tr(`已记录：${mname(t, x.from)} 还款给 ${mname(t, x.to)} ${money(x.cents, c ?? t.cur)}`, `Recorded: ${mname(t, x.from)} paid ${mname(t, x.to)} ${money(x.cents, c ?? t.cur)}`)); render(); offerLink(t); return;
+      openPay(t, { payer: x.from, to: x.to, cents: x.cents, date: today(), ...(c ? { cur: c } : {}) }); break;
     }
     case 'settle-mode': t.settle = eachMode(t) ? 'base' : 'each'; touch(t); break;
     case 'settle-all': {
@@ -1093,6 +1149,8 @@ app.addEventListener('input', (e) => {
     const g = guessCat(m.title);
     if (g && (g.cat !== m.cat || g.sub !== m.sub)) { Object.assign(m, g); const pos = e.target.selectionStart; render(); const inp = app.querySelector('[data-f="title"]'); inp?.focus(); inp?.setSelectionRange(pos, pos); }
   }
+  if (m.type === 'pay' && f === 'amount') m.typed = true;
+  if (m.type === 'pay' && (f === 'date' || f === 'clear')) payConvert(m);
   if (m.type === 'share' && f === 'nick' && m.base) app.querySelector('.invite-text').value = inviteText(trip(), m);
   err('');
 });

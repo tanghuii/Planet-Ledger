@@ -192,7 +192,7 @@ function detailView() {
  * 能记入旅行账本的：支出，而且不是旅行账同步进来的。同步进来的编号从 8e15 起，但手机上后来新建的账单会接着这个编号往上涨，
  * 所以还要看备注的结尾（和 trip/link.js 的 GEN_NOTE、App 的 TripLink.GEN_NOTE 一样）。
  */
-const toTrip = (t) => t.kind === KIND.EXPENSE && !(t.id >= 8e15 && /（(本人付款|旅行分摊|.* 付款(，结算时支付)?)）$/.test(t.note ?? ''));
+const toTrip = (t) => t.kind === KIND.EXPENSE && !(t.id >= 8e15 && /（(本人付款|旅行分摊|旅行结算|.* 付款(，结算时支付)?)）$/.test(t.note ?? ''));
 /** 正在看的这笔账（state.view 指的那笔还在）。 */
 const viewingTx = () => state.view != null && !state.loading && state.data.tx.has(state.view);
 /** 详情页的返回：回到上一笔的详情（从详情里点进来的），没有就回到原来的页面。 */

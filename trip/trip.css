@@ -39,12 +39,18 @@
 .row .amt { text-align: right; }
 .row .amt .small { display: block; font-weight: 400; }
 .hd { font-weight: 600; margin-bottom: 2px; display: flex; justify-content: space-between; align-items: center; }
-.bal { display: grid; gap: 3px; padding: 5px 0; }
+.bal { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 5px 0; }
 .bal + .bal { border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
 .bal .bar { height: 6px; }
 .xfer { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
 .xfer .names { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.xfer .arr { color: var(--muted); }
+.bal .between > .row { flex: 1; min-width: 0; }
+.bal .between > .row > div { min-width: 0; }
+.bal .sub { white-space: normal; }
+.bal .between > .right { flex: none; }
+.xfer .arr, .pay-row .arr { color: var(--muted); }
+.pay-row { gap: 8px; }
+.pay-row .names { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 14px; }
 .btn.sm { padding: 5px 12px; font-size: 13px; }
 
 .fab { right: max(20px, calc(50vw - 300px)); bottom: calc(24px + env(safe-area-inset-bottom)); display: grid; place-items: center;
