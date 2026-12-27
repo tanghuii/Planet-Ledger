@@ -1066,6 +1066,7 @@ app.addEventListener('click', async (e) => {
     case 'account': S.m = C.session ? { type: 'account' } : { type: 'login', user: '', pass: '', pass2: '' }; break;
     case 'link': return openLink(t);
     case 'link-me': m.mid = v; m.error = ''; linkLook(m); break;
+    case 'link-fill': return linkFill(t, m, v);
     case 'link-dup': if (m.skip.has(v)) m.skip.delete(v); else m.skip.add(v); break;
     case 'push-to': { const to = S.trips.find((x) => x.id === v); if (!m.txs) return pushOne(to, m.tx, m.data); pickPush(to, m); break; }
     case 'push-same': if (m.busy) return; m.same[+v].on = !m.same[+v].on; break;

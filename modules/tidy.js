@@ -77,7 +77,7 @@ function tdFindFixes() {
   const cats = state.data.category;
   const topName = (id) => { const c = cats.get(id); return c ? (tdPid(c) ? cats.get(c.parentId)?.name ?? c.name : c.name) : ''; };
   const close = (a, b) => tdLedger(a) === tdLedger(b) && Math.abs(a.date - b.date) <= 3;
-  const all = tdTxs();
+  const all = tdTxs().filter((t) => !isTripShare(t));
   const accounts = tdOrdered(state.data.account);
   const plain = all.filter((t) => t.kind !== KIND.TRANSFER).sort((a, b) => b.amountCents - a.amountCents);
   const transfers = tdGroupBy(all.filter((t) => t.kind === KIND.TRANSFER), (t) => t.amountCents);

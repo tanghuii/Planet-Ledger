@@ -13,6 +13,9 @@ let LANG_MODE = (() => { try { const v = JSON.parse(localStorage.getItem('hl.lan
 let LANG = LANG_MODE === 'auto' ? sysLang() : LANG_MODE;
 document.documentElement.lang = LANG === 'en' ? 'en' : 'zh-CN';
 const tr = (zh, en) => (LANG === 'en' ? en : zh);
+/** 「旅行结算」账户（trip/link.js 同步旅行账时建的，编号固定）：里面的收支是退还和分摊，没有真的从银行进出，查重、对账都不拿来比。 */
+const TRIP_ACC = 1e15 + 7;
+const isTripShare = (t) => t.accountId === TRIP_ACC && t.kind !== 2;
 function setLang(l) {
   LANG_MODE = l === 'en' || l === 'zh' ? l : l === 'auto' ? 'auto' : 'zh';
   LANG = LANG_MODE === 'auto' ? sysLang() : LANG_MODE;

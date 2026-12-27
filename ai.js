@@ -791,7 +791,7 @@ const aiRecDescribe = (p) => [p.note, p.counterparty && !p.note.toLowerCase().in
  */
 function aiReconcileRun(bank, account) {
   const id = account.id, all = allTxs().sort(byNewest);
-  const mine = all.filter((t) => t.accountId === id || t.toAccountId === id), others = all.filter((t) => t.accountId !== id && t.toAccountId !== id);
+  const mine = all.filter((t) => t.accountId === id || t.toAccountId === id), others = all.filter((t) => t.accountId !== id && t.toAccountId !== id && !isTripShare(t));
   const empty = { matched: 0, bankOnly: [], ledgerOnly: [], misplaced: [], bankTotal: 0, ledgerTotal: 0, diff: 0, open: 0 };
   if (!bank.length) return empty;
   const from = Math.min(...bank.map((b) => b.date)), to = Math.max(...bank.map((b) => b.date));

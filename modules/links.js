@@ -263,7 +263,10 @@ async function lkUnlink(incId, expId) {
 // ---------------------------------------------------------------- 卡片（记账页、详情页）
 
 /** 一行已关联的账单 + 右下角"移除"。open：点这一行做什么（data-act）。 */
+/** 旅行账同步来的退还，钱用到了哪儿（备注里「退还：…（旅行分摊）」那一段）。 */
+const lkUses = (t) => (t.accountId === TRIP_ACC && /退还：(.+)（旅行分摊）$/.exec(t.note ?? '')?.[1].split('、')) || [];
 const lkLinkedRow = (t, L, open, inc, exp) => `<div class="lk-linked">${txRow(t, L).replace('data-act="view"', `data-act="${open}"`)}
+  ${lkUses(t).map((s) => { const i = s.lastIndexOf(' '); return `<div class="lk-use"><span>${h(s.slice(0, i))}</span><span class="num">${h(s.slice(i + 1))}</span></div>`; }).join('')}
   <div class="lk-rmline"><button class="btn link muted" data-act="${open === 'ed-open' ? 'ed-lk-rm' : 'lk-rm'}" data-v="${inc}:${exp}">${tr('移除', 'Remove')}</button></div></div>`;
 
 /** 支出下面那块：退款 · 报销 · 代付收回，已经关联的几笔、"选择"（推荐 + 搜索）、新建四种。inEditor：在记账页里。 */

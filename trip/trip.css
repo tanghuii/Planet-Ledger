@@ -332,3 +332,12 @@
 .pl-list { display: grid; gap: 6px; max-height: 300px; overflow-y: auto; }
 .pl-row { display: flex; align-items: center; gap: 10px; } .pl-row > span { flex: none; width: 74px; line-height: 1.25; } .pl-row b { display: block; font-size: 13px; font-weight: 500; } .pl-row small { font-size: 11px; } .pl-row input { flex: 1; min-width: 0; padding-top: 7px; padding-bottom: 7px; }
 .dh-place { color: var(--primary); }
+/* 同步：主账本里没找到的付款，逐笔选账户 */
+.fill { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.fill .lbl { margin: 0; }
+.fill-row { display: flex; align-items: center; gap: 8px; }
+.fill-row .names { flex: 1; min-width: 0; display: grid; font-size: 14px; }
+.fill-row .names small { font-size: 12px; }
+.fill-fx { font-size: 12px; margin-top: -4px; }
+.fill-row .num { flex: none; font-size: 14px; }
+.fill-row .chip { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

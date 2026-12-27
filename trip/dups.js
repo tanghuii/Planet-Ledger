@@ -3,7 +3,7 @@
 // 先按规则找（和 App 的 TripDups.kt 同一套，改这里要两边一起改）；填了 AI 密钥的，可以再让 AI 看一遍（金额有出入、日期隔得远的）。
 //   paid  本人付的账单 ↔ 支出          合并 = 关联：旅行账单直接用行星记账那一笔
 //   share 本人分摊别人付的 ↔ 支出      合并 = 关联：不再另记分摊
-//   pay   还款 ↔ 收入 / 支出           已同步过的旅行里，退还和分摊已经记了，合并 = 删除行星记账里单独记的那笔结算款
+//   pay   还款 ↔ 收入 / 支出           已同步过的旅行里，退还和分摊已经记了，合并 = 把行星记账里单独记的那笔改成和「旅行结算」之间的转账
 
 const DUP_DAYS = 3, DUP_WIDE = 10, DUP_FX = 0.04;
 
@@ -159,7 +159,7 @@ function dupForm(m) {
     const x = t.items.find((y) => y.id === d.iid), q = m.look.items.find((y) => y.x.id === d.iid), r = d.tx;
     if (!x || !q) return '';
     const acc = m.look.data.accounts.find((a) => a.id === r.accountId)?.name;
-    const tag = d.role === 'share' ? tr('本人分摊', 'Your share') : d.role === 'pay' ? tr('还款 · 关联后删除行星记账中的这笔', 'Repayment · linking deletes the Planet Ledger entry') : '';
+    const tag = d.role === 'share' ? tr('本人分摊', 'Your share') : d.role === 'pay' ? tr('还款 · 关联后改记为转账', 'Repayment · becomes a transfer when linked') : '';
     return `<div class="dup ${d.on ? 'on' : ''}"><button class="dup-in" data-act="dup-on" data-v="${i}" aria-pressed="${d.on}"><span class="ck ${d.on ? 'on' : ''}"></span><span class="dup-tx">
       <span class="between"><span class="push-note">${tr('旅行', 'Trip')} · ${h(dupName(x))}</span><b class="num">${money(q.want, q.cur)}</b></span>
       <span class="between"><span class="push-note">${tr('记账', 'Ledger')} · ${h(noteFor(r.note) || [...m.look.data.cats, ...m.look.data.incomes].find((c) => c.id === r.categoryId)?.name || '')}</span><b class="num">${r.currency && r.origCents > 0 ? money(r.origCents, r.currency) : money(r.amountCents, home)}</b></span>
@@ -196,33 +196,23 @@ async function mergeDups(t, mid, list, data) {
     const x = t.items.find((y) => y.id === iid);
     if (!x) continue;
     was.set(x, x.own);
-    const o = x.own?.[me] ?? {}, g = tx.currency && tx.origCents > 0 ? { cur: tx.currency, cents: tx.origCents } : { cur: data.home, cents: tx.amountCents };
-    if (!o.acc && tx.accountId) x.own = { ...(x.own ?? {}), [me]: { ...o, acc: tx.accountId } };
-    if (!x.got && g.cur !== curOf(t, x)) { x.got = g; fresh.push(x); }
+    if (payFrom(t, x, tx, data.home)) fresh.push(x);
   }
   try {
-    if (pays.length || rest.some((d) => done.has(d.iid))) await pushToLedger(t, mid, await lastTo(t, mid, data), data, new Set([...done, ...pays.map((d) => d.iid)]));
+    if (pays.length || rest.some((d) => done.has(d.iid))) await pushToLedger(t, mid, lastTo(data), data, new Set([...done, ...pays.map((d) => d.iid)]), pays.map((d) => d.tx.id));
     for (const d of rest) if (!done.has(d.iid)) await tagTx(d.tx.id, t);
-    if (pays.length) {
-      const rows = await txRows(pays.map((d) => d.tx.id));
-      await putRows([...rows.values()].filter((r) => !r.deleted).map((r) => ({ user_id: me, kind: 'tx', id: Number(r.id), deleted: true, data: r.data })));
-    }
   } catch (e) { for (const [x, o] of was) { if (o) x.own = o; else delete x.own; } for (const x of fresh) delete x.got; throw e; }
   for (const x of was.keys()) touch(t, x.id);
 }
-/** 上次同步用的账本、支付账户、结算账户：结算账户以已经记下的那些为准。 */
-async function lastTo(t, mid, data) {
-  const me = C.session.user, pref = ls.get('trip.linkTo', {}), has = (id) => data.accounts.some((a) => a.id === id), done = t.linked?.[me] ?? [];
-  const old = await txRows(done.flatMap((i) => [backId(t.id, i), linkId(t.id, i)])), at = (id) => { const r = old.get(id); return r && !r.deleted ? r.data.accountId : 0; };
-  const account = has(pref.account) ? pref.account : data.accounts[0]?.id ?? 0;
-  let settle = 0;
-  for (const { x, paid } of myItems(t, mid)) if (done.includes(x.id)) settle ||= at(paid ? backId(t.id, x.id) : linkId(t.id, x.id));
-  return { ledger: data.ledgers.some((l) => l.id === pref.ledger) ? pref.ledger : data.ledgers[0].id, account, settle: settle || (has(pref.settle) ? pref.settle : account) };
+/** 上次同步用的账本、默认账户。 */
+function lastTo(data) {
+  const pref = ls.get('trip.linkTo', {});
+  return { ledger: data.ledgers.some((l) => l.id === pref.ledger) ? pref.ledger : data.ledgers[0].id, account: data.accounts.some((a) => a.id === pref.account) ? pref.account : data.accounts[0]?.id ?? 0 };
 }
 async function runMerge(t) {
   const m = S.m, list = m.list.filter((d) => d.on), pays = list.filter((d) => d.role === 'pay').length;
   if (!list.length) return;
-  if (pays && !(await ask({ title: tr('关联账单', 'Link entries'), text: tr(`将删除行星记账中的 ${pays} 笔结算款，其金额已由退还与分摊记录。`, `This deletes ${nEn(pays, 'settlement entry', 'settlement entries')} from Planet Ledger; the amounts are already recorded as paybacks and shares.`), ok: tr('关联并删除', 'Link and delete'), danger: true }))) return;
+  if (pays && !(await ask({ title: tr('关联账单', 'Link entries'), text: tr(`行星记账中的 ${pays} 笔还款将改记为与「旅行结算」之间的转账，账户与金额不变。`, `${nEn(pays, 'repayment')} in Planet Ledger will become ${pays === 1 ? 'a transfer' : 'transfers'} with "Trip settlement"; account and amount stay the same.`), ok: tr('关联', 'Link') }))) return;
   if (S.m !== m) return;
   m.busy = 'go'; m.error = ''; render();
   try {

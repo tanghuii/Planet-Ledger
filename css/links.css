@@ -18,6 +18,9 @@
 .lk-net { margin-left: 8px; }
 .lk-linked { display: grid; grid-template-columns: minmax(0, 1fr); }
 .lk-linked .row.click { margin: 0 -8px; }
+.lk-use { display: flex; justify-content: space-between; gap: 10px; padding: 1px 0 1px 46px; font-size: 13px; color: var(--muted); }
+.lk-use span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.lk-use + .lk-rmline { margin-top: 4px; }
 .lk-rmline { display: flex; justify-content: flex-end; margin-top: -6px; }
 .lk-rmline .btn.link { padding: 2px 0; font-size: 13px; }
 .lk-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding-top: 4px; }

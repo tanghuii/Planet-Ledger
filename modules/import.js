@@ -1280,6 +1280,7 @@ function impToDrafts(result) {
   // 拆分过的几笔在银行账单上是一笔：按合计金额、银行日期去比，单独的几笔不拿来比
   const splits = new Map();
   for (const t of allTxs().sort(byNewest)) {
+    if (isTripShare(t)) continue;
     if (!(t.splitOf > 0)) { put(t); continue; }
     if (!splits.has(t.splitOf)) splits.set(t.splitOf, []);
     splits.get(t.splitOf).push(t);

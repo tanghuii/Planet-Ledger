@@ -171,7 +171,7 @@ function brandOf(account) {
 function genericIcon(account) {
   const n = (account?.name ?? '').toLowerCase();
   if (!account) return 'wallet';
-  return n.includes('押金') ? 'key' : n.includes('借') ? 'people' : (n.includes('现金') || n.includes('cash')) ? 'coins' : ['bank', 'chart', 'card', 'wallet'][account.type] ?? 'wallet';
+  return account.id === TRIP_ACC ? 'plane' : n.includes('押金') ? 'key' : n.includes('借') ? 'people' : (n.includes('现金') || n.includes('cash')) ? 'coins' : ['bank', 'chart', 'card', 'wallet'][account.type] ?? 'wallet';
 }
 /** 账户可选的彩色银行图标（同手机端 AppIcons.bankIcons）：同一个银行图形，八种颜色。 */
 const BANK_ICONS = [['red', '#F2545B'], ['orange', '#FF8A3D'], ['amber', '#F2B01E'], ['green', '#3DBA6F'], ['teal', '#1FB5A8'], ['blue', '#3AA0F0'], ['purple', '#9B6CF0'], ['gray', '#6B7488']]
